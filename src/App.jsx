@@ -1,5 +1,5 @@
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 
 import Home from "./components/home";
 import Details from "./components/details";
@@ -24,6 +24,62 @@ function App() {
   const [bookingId, setBookingId] = useState("");
 
   const [currentPage, setCurrentPage] = useState("home");
+
+  // Restore Logged-In User from Local Storage
+  const [authUser, setAuthUser] = useState(() => {
+    try {
+      const savedUser = localStorage.getItem("aurevixUser");
+      return savedUser ? JSON.parse(savedUser) : null;
+    } catch (error) {
+      console.error("Could not restore login:", error);
+      localStorage.removeItem("aurevixUser");
+      return null;
+    }
+  });
+
+  // Save User after Successful Login or Registration
+  const handleAuthSuccess = (user) => {
+    if (!user) return;
+
+    setAuthUser(user);
+
+    try {
+      localStorage.setItem("aurevixUser", JSON.stringify(user));
+    } catch (error) {
+      console.error("Could not save login:", error);
+    }
+  };
+
+  // Logout only when User clicks Logout
+  const handleLogout = () => {
+    setAuthUser(null);
+    localStorage.removeItem("aurevixUser");
+    setCurrentPage("home");
+  };
+
+  // React to Backend and SQL Server Connection
+  useEffect(() => {
+    const testBackendConnection = async () => {
+      try {
+        const response = await fetch(
+          "http://localhost:5000/api/test-db"
+        );
+
+        const data = await response.json();
+
+        if (response.ok && data.success) {
+          console.log("AUREVIX Backend Connected Successfully!");
+          console.log("SQL Server Database:", data.database);
+        } else {
+          console.error("Backend Database Connection Failed:", data);
+        }
+      } catch (error) {
+        console.error("AUREVIX Backend Connection Error:", error.message);
+      }
+    };
+
+    testBackendConnection();
+  }, []);
 
   // Select Movie
   const handleSelectMovie = (item) => {
@@ -183,7 +239,12 @@ function App() {
 
       {/* Home Page */}
       {currentPage === "home" && (
-        <Home onSelectItem={handleSelectMovie} />
+        <Home
+          onSelectItem={handleSelectMovie}
+          authUser={authUser}
+          onAuthSuccess={handleAuthSuccess}
+          onLogout={handleLogout}
+        />
       )}
 
       {/* Details Page */}
