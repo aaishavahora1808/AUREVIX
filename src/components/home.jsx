@@ -1,3 +1,4 @@
+
 import React, { useState, useEffect } from "react";
 
 const GOLD = "#E8C879";
@@ -154,7 +155,7 @@ const movies = [
   { title: "The Lion King", wiki: "The Lion King (2019 film)", category: "Hollywood", year: 2019 },
 ];
 
-// 19 NEW ROMANTIC MOVIES
+// 19 ROMANTIC MOVIES
 const romanticMovies = [
   { title: "Saiyaara", wiki: "Saiyaara (film)", category: "Bollywood", year: 2025, genre: "Romance" },
   { title: "Aashiqui 2", wiki: "Aashiqui 2", category: "Bollywood", year: 2013, genre: "Romance" },
@@ -225,8 +226,7 @@ const shows = [
   { title: "The Family Man", wiki: "The Family Man (Indian TV series)", year: 2019 },
 ].map((show) => ({ ...show, category: "TV Show", type: "TV Show" }));
 
-// KING और DADA हटाए गए हैं
-// उनकी जगह Love & War और Naagzilla जोड़े गए हैं
+// UPCOMING MOVIES
 const upcoming = [
   { title: "Golmaal 5", wiki: "Golmaal 5", category: "Bollywood", year: 2027 },
   { title: "Tumbbad II", wiki: "Tumbbad 2", category: "Bollywood", year: 2027 },
@@ -263,16 +263,84 @@ const POSTER_ALIASES = {
   "Love & War": {
     search: [
       "Love and War 2027 Ranbir Kapoor Alia Bhatt",
-      "Love & War Sanjay Leela Bhansali"
+      "Love & War Sanjay Leela Bhansali",
     ],
-    match: ["Love & War", "Love and War"]
+    match: ["Love & War", "Love and War"],
   },
+
   Naagzilla: {
     search: [
       "Naagzilla 2027 Kartik Aaryan",
-      "Naagzilla movie poster"
+      "Naagzilla movie poster",
     ],
-    match: ["Naagzilla", "Naagzilla: Naag Lok Ka Pehla Kaand"]
+    match: ["Naagzilla", "Naagzilla: Naag Lok Ka Pehla Kaand"],
+  },
+
+  "Laapataa Ladies": {
+    search: [
+      "Laapataa Ladies 2024 official movie poster",
+      "Laapataa Ladies Kiran Rao",
+      "Lost Ladies 2024 movie poster",
+    ],
+    match: [
+      "Laapataa Ladies",
+      "Laapataa Ladies (2024)",
+      "Lost Ladies",
+    ],
+  },
+
+  Chhaava: {
+    search: [
+      "Chhaava 2025 Vicky Kaushal movie poster",
+      "Chhaava 2025 official poster",
+      "Chhaava movie",
+    ],
+    match: [
+      "Chhaava",
+      "Chhaava (2025)",
+    ],
+  },
+
+  Pravas: {
+    search: [
+      "Pravas Gujarati movie 2025 poster",
+      "Pravas Gujarati film",
+      "Pravas 2025 Gujarati movie",
+    ],
+    match: [
+      "Pravas",
+      "Pravas (2025)",
+      "Pravas Gujarati",
+    ],
+  },
+
+  Dusshera: {
+    search: [
+      "Dusshera Gujarati movie 2025 poster",
+      "Dussehra Gujarati movie",
+      "Dusshera 2025 Gujarati film",
+      "Dussehra film poster",
+    ],
+    match: [
+      "Dusshera",
+      "Dussehra",
+      "Dusshera (2025)",
+      "Dussehra (2025)",
+    ],
+  },
+
+  Pushpa: {
+    search: [
+      "Pushpa The Rise 2021 Allu Arjun official poster",
+      "Pushpa The Rise movie poster",
+      "Pushpa 2021 film",
+    ],
+    match: [
+      "Pushpa",
+      "Pushpa: The Rise",
+      "Pushpa The Rise",
+      "Pushpa (2021)",
+    ],
   },
 };
 
@@ -309,6 +377,7 @@ async function fetchPoster(item) {
   try {
     for (const searchTerm of uniqueSearchTerms) {
       const url = `https://api.streamx.qzz.io/search?q=${encodeURIComponent(searchTerm)}&type=${type}`;
+
       const response = await fetch(url);
 
       if (!response.ok) continue;
@@ -316,6 +385,7 @@ async function fetchPoster(item) {
       const data = await response.json();
       const results = Array.isArray(data.metas) ? data.metas : [];
 
+      // FIRST: EXACT TITLE MATCH
       const exactMatches = results.filter((result) => {
         const resultTitle = result.title || result.name || "";
         return acceptedTitles.includes(normalizeTitle(resultTitle));
@@ -335,6 +405,25 @@ async function fetchPoster(item) {
         matchingItem = exactMatches[0];
       }
 
+      // SECOND: ALIAS / PARTIAL TITLE MATCH
+      if (!matchingItem) {
+        matchingItem = results.find((result) => {
+          const resultTitle = normalizeTitle(
+            result.title || result.name || ""
+          );
+
+          if (!resultTitle || resultTitle.length < 4) return false;
+
+          return acceptedTitles.some((accepted) => {
+            return (
+              resultTitle === accepted ||
+              resultTitle.includes(accepted) ||
+              accepted.includes(resultTitle)
+            );
+          });
+        });
+      }
+
       if (matchingItem?.poster) {
         posterCache.set(cacheKey, matchingItem.poster);
         return matchingItem.poster;
@@ -345,6 +434,7 @@ async function fetchPoster(item) {
     return null;
   } catch (error) {
     console.error("Poster loading error:", title, error);
+    posterCache.set(cacheKey, null);
     return null;
   }
 }
@@ -370,6 +460,41 @@ const labelStyle = {
   fontWeight: 700,
   margin: "14px 0",
 };
+
+// PASSWORD EYE ICON
+function PasswordEyeIcon({ visible }) {
+  return visible ? (
+    <svg
+      width="20"
+      height="20"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" />
+      <circle cx="12" cy="12" r="3" />
+    </svg>
+  ) : (
+    <svg
+      width="20"
+      height="20"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M3 3l18 18" />
+      <path d="M10.6 10.6a2 2 0 0 0 2.8 2.8" />
+      <path d="M9.9 5.2A10.8 10.8 0 0 1 12 5c6.4 0 10 7 10 7a16.6 16.6 0 0 1-3.1 3.9" />
+      <path d="M6.2 6.2C3.5 8 2 12 2 12s3.6 7 10 7c1.2 0 2.3-.2 3.3-.6" />
+    </svg>
+  );
+}
 
 // POSTER CARD
 function PosterCard({ item, onSelect, compact = false }) {
@@ -405,6 +530,9 @@ function PosterCard({ item, onSelect, compact = false }) {
         transition: "0.3s",
         boxShadow: "0 12px 30px rgba(0,0,0,0.22)",
         cursor: "pointer",
+        height: "100%",
+        display: "flex",
+        flexDirection: "column",
       }}
       onMouseEnter={(e) => {
         e.currentTarget.style.transform = "translateY(-7px)";
@@ -420,6 +548,7 @@ function PosterCard({ item, onSelect, compact = false }) {
       <div
         style={{
           height: compact ? 185 : 250,
+          minHeight: compact ? 185 : 250,
           width: "100%",
           background: BLACK,
           position: "relative",
@@ -481,19 +610,38 @@ function PosterCard({ item, onSelect, compact = false }) {
         </span>
       </div>
 
-      <div style={{ padding: compact ? 10 : 14 }}>
+      <div
+        style={{
+          padding: compact ? 10 : 14,
+          display: "flex",
+          flexDirection: "column",
+          flex: 1,
+        }}
+      >
         <h3
           style={{
             color: TEXT,
             margin: "0 0 7px",
             fontSize: compact ? 13 : 16,
-            minHeight: compact ? 32 : "auto",
+            height: compact ? 38 : 48,
+            minHeight: compact ? 38 : 48,
+            overflow: "hidden",
+            display: "-webkit-box",
+            WebkitLineClamp: 2,
+            WebkitBoxOrient: "vertical",
           }}
         >
           {item.title}
         </h3>
 
-        <p style={{ color: MUTED, margin: "0 0 12px", fontSize: 11 }}>
+        <p
+          style={{
+            color: MUTED,
+            margin: "0 0 12px",
+            fontSize: 11,
+            minHeight: 14,
+          }}
+        >
           {item.year ? `${item.year} • ` : ""}
           {item.type}
         </p>
@@ -505,6 +653,7 @@ function PosterCard({ item, onSelect, compact = false }) {
           }}
           style={{
             width: "100%",
+            marginTop: "auto",
             padding: 11,
             background: `linear-gradient(110deg,#F4E4B6,${GOLD})`,
             border: "none",
@@ -689,6 +838,7 @@ export default function Home({ onSelectItem }) {
   const [authMode, setAuthMode] = useState(null);
   const [authMessage, setAuthMessage] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
   const goTo = (name) => {
     setPage(name);
@@ -757,10 +907,17 @@ export default function Home({ onSelectItem }) {
           gap: 14,
           overflowX: "auto",
           paddingBottom: 12,
+          alignItems: "stretch",
         }}
       >
         {items.slice(0, 5).map((item) => (
-          <div key={item.title} style={{ minWidth: 125 }}>
+          <div
+            key={item.title}
+            style={{
+              minWidth: 125,
+              height: "100%",
+            }}
+          >
             <PosterCard
               compact
               item={item}
@@ -846,11 +1003,14 @@ export default function Home({ onSelectItem }) {
   const allRomanticMovies = [
     ...romanticMovies,
     movies.find((item) => item.title === "Titanic"),
-  ].filter(Boolean).map((item) => ({
-    ...item,
-    type: "Movie",
-    genre: "Romance",
-  }));
+  ]
+    .filter(Boolean)
+    .map((item) => ({
+      ...item,
+      type: "Movie",
+      genre: "Romance",
+      badge: "ROMANTIC",
+    }));
 
   const filteredRomanticMovies = allRomanticMovies.filter((item) => {
     const matchesSearch = item.title
@@ -881,13 +1041,27 @@ export default function Home({ onSelectItem }) {
     });
   })();
 
+  // MOVIES PAGE CATEGORY FILTER
+  const moviesPageResults = (() => {
+    if (selectedMovieCategory === "Romantic") {
+      return filteredRomanticMovies;
+    }
+
+    return allMovies.filter((item) => {
+      const matchesCategory =
+        item.category === selectedMovieCategory;
+
+      const matchesSearch = item.title
+        .toLowerCase()
+        .includes(search.toLowerCase().trim());
+
+      return matchesCategory && matchesSearch;
+    });
+  })();
+
   const navItems = [
     "Home",
     "Movies",
-    "Romantic",
-    "Bollywood",
-    "Hollywood",
-    "Gujarati",
     "TV Shows",
     "Coming Soon",
     "About",
@@ -983,6 +1157,7 @@ export default function Home({ onSelectItem }) {
   const openAuth = (mode) => {
     setAuthMessage("");
     setShowPassword(false);
+    setShowConfirmPassword(false);
     setAuthMode(mode);
   };
 
@@ -1277,36 +1452,16 @@ export default function Home({ onSelectItem }) {
                 style={{
                   display: "flex",
                   alignItems: "center",
-                  justifyContent: "space-between",
+                  justifyContent: "flex-end",
                   flexWrap: "wrap",
                   gap: 10,
                   marginBottom: 20,
                 }}
               >
-                <h2
-                  style={{
-                    ...headingStyle,
-                    margin: 0,
-                    fontSize: 23,
-                  }}
-                >
-                  {search.trim()
-                    ? `${selectedMovieCategory} Search Results`
-                    : selectedMovieCategory === "Romantic"
-                      ? "Romantic Movies"
-                      : selectedMovieCategory}
-                </h2>
-
                 <span style={{ color: MUTED, fontSize: 12 }}>
                   {homeSearchResults.length} Movies Found
                 </span>
               </div>
-
-              {/* NOTE:
-                  Home Page पर Romantic के नीचे Bollywood/Hollywood
-                  के extra filter buttons नहीं दिखाए जाते।
-                  ये filters केवल Romantic Movies page पर हैं।
-              */}
 
               {renderGrid(homeSearchResults)}
             </div>
@@ -1324,14 +1479,11 @@ export default function Home({ onSelectItem }) {
               style={{
                 display: "flex",
                 alignItems: "center",
-                justifyContent: "space-between",
+                justifyContent: "flex-end",
                 gap: 12,
                 marginBottom: 16,
               }}
             >
-              <h2 style={{ ...headingStyle, margin: 0 }}>
-                🔥 Trending Movies
-              </h2>
               {viewAllButton("Trending", "Coming Soon")}
             </div>
 
@@ -1351,14 +1503,11 @@ export default function Home({ onSelectItem }) {
               style={{
                 display: "flex",
                 alignItems: "center",
-                justifyContent: "space-between",
+                justifyContent: "flex-end",
                 gap: 12,
                 marginBottom: 16,
               }}
             >
-              <h2 style={{ ...headingStyle, margin: 0 }}>
-                ❤️ Romantic Movies
-              </h2>
               {viewAllButton("Romantic", "Romantic")}
             </div>
 
@@ -1378,14 +1527,11 @@ export default function Home({ onSelectItem }) {
               style={{
                 display: "flex",
                 alignItems: "center",
-                justifyContent: "space-between",
+                justifyContent: "flex-end",
                 gap: 12,
                 marginBottom: 16,
               }}
             >
-              <h2 style={{ ...headingStyle, margin: 0 }}>
-                ⭐ Coming Soon in Hollywood
-              </h2>
               {viewAllButton("Hollywood", "Hollywood")}
             </div>
 
@@ -1408,14 +1554,11 @@ export default function Home({ onSelectItem }) {
               style={{
                 display: "flex",
                 alignItems: "center",
-                justifyContent: "space-between",
+                justifyContent: "flex-end",
                 gap: 12,
                 marginBottom: 16,
               }}
             >
-              <h2 style={{ ...headingStyle, margin: 0 }}>
-                🎬 Bollywood Movies
-              </h2>
               {viewAllButton("Bollywood", "Bollywood")}
             </div>
 
@@ -1439,14 +1582,11 @@ export default function Home({ onSelectItem }) {
               style={{
                 display: "flex",
                 alignItems: "center",
-                justifyContent: "space-between",
+                justifyContent: "flex-end",
                 gap: 12,
                 marginBottom: 16,
               }}
             >
-              <h2 style={{ ...headingStyle, margin: 0 }}>
-                🎞 Gujarati Movies
-              </h2>
               {viewAllButton("Gujarati", "Gujarati")}
             </div>
 
@@ -1465,14 +1605,11 @@ export default function Home({ onSelectItem }) {
               style={{
                 display: "flex",
                 alignItems: "center",
-                justifyContent: "space-between",
+                justifyContent: "flex-end",
                 gap: 12,
                 marginBottom: 16,
               }}
             >
-              <h2 style={{ ...headingStyle, margin: 0 }}>
-                📺 Popular TV Shows
-              </h2>
               {viewAllButton("TV Shows", "TV Shows")}
             </div>
 
@@ -1548,40 +1685,162 @@ export default function Home({ onSelectItem }) {
         <main style={sectionStyle}>
           {backButton()}
 
-          <h1 style={{ color: GOLD, fontSize: 38 }}>
-            Explore All Movies
-          </h1>
+          {/* MOVIES SEARCH BAR + CATEGORY FILTERS */}
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 12,
+              flexWrap: "wrap",
+              marginBottom: 30,
+            }}
+          >
+            {/* SEARCH BAR */}
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 10,
+                width: "min(100%, 340px)",
+                minWidth: 230,
+                boxSizing: "border-box",
+                padding: "0 15px",
+                background: "#1B2741",
+                border: "1px solid rgba(232,200,121,0.4)",
+                borderRadius: 30,
+                boxShadow: "0 5px 18px rgba(0,0,0,0.18)",
+              }}
+            >
+              <span
+                style={{
+                  color: GOLD,
+                  display: "flex",
+                  alignItems: "center",
+                }}
+              >
+                <svg
+                  width="19"
+                  height="19"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <circle cx="11" cy="11" r="7" />
+                  <path d="m20 20-4-4" />
+                </svg>
+              </span>
 
-          <p style={{ color: MUTED, marginBottom: 30 }}>
-            Explore Bollywood, Hollywood and Gujarati movies.
-          </p>
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder={
+                  selectedMovieCategory === "Romantic"
+                    ? "Search romantic movies..."
+                    : `Search ${selectedMovieCategory.toLowerCase()} movies...`
+                }
+                aria-label="Search movies"
+                style={{
+                  width: "100%",
+                  minWidth: 0,
+                  padding: "12px 0",
+                  background: "transparent",
+                  border: "none",
+                  outline: "none",
+                  color: "#FFFFFF",
+                  fontSize: 13,
+                }}
+              />
 
-          {searchBox("Search movies...")}
+              {search && (
+                <button
+                  onClick={() => setSearch("")}
+                  aria-label="Clear search"
+                  style={{
+                    background: "transparent",
+                    border: "none",
+                    color: MUTED,
+                    fontSize: 19,
+                    cursor: "pointer",
+                    padding: 0,
+                  }}
+                >
+                  ×
+                </button>
+              )}
+            </div>
 
-          <h2 style={headingStyle}>Bollywood Movies</h2>
-          {renderGrid(
-            filteredMovies.filter(
-              (item) => item.category === "Bollywood"
-            )
-          )}
+            {/* CATEGORY FILTER BUTTONS */}
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 9,
+                flexWrap: "wrap",
+              }}
+            >
+              {homeSearchCategories.map((category) => {
+                const isActive =
+                  selectedMovieCategory === category;
 
-          <h2 style={{ ...headingStyle, marginTop: 50 }}>
-            Hollywood Movies
-          </h2>
-          {renderGrid(
-            filteredMovies.filter(
-              (item) => item.category === "Hollywood"
-            )
-          )}
+                return (
+                  <button
+                    key={category}
+                    onClick={() => {
+                      setSelectedMovieCategory(category);
+                      setSelectedRomanticCategory("");
+                      setSearch("");
+                    }}
+                    style={{
+                      padding: "10px 17px",
+                      borderRadius: 25,
+                      border: isActive
+                        ? `1px solid ${GOLD}`
+                        : "1px solid rgba(232,200,121,0.3)",
+                      background: isActive
+                        ? `linear-gradient(120deg,#F5E4B2,${GOLD})`
+                        : "rgba(255,255,255,0.04)",
+                      color: isActive ? BLACK : "#E5E9F2",
+                      fontSize: 12,
+                      fontWeight: 800,
+                      cursor: "pointer",
+                      transition: "all 0.25s ease",
+                      boxShadow: isActive
+                        ? "0 5px 16px rgba(232,200,121,0.18)"
+                        : "none",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {category === "Romantic"
+                      ? "♥ Romantic"
+                      : category}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
 
-          <h2 style={{ ...headingStyle, marginTop: 50 }}>
-            Gujarati Movies
-          </h2>
-          {renderGrid(
-            filteredMovies.filter(
-              (item) => item.category === "Gujarati"
-            )
-          )}
+          {/* MOVIES COUNT - NO EXTRA MAIN HEADING */}
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "flex-end",
+              flexWrap: "wrap",
+              gap: 10,
+              marginBottom: 20,
+            }}
+          >
+            <span style={{ color: MUTED, fontSize: 12 }}>
+              {moviesPageResults.length} Movies Found
+            </span>
+          </div>
+
+          {/* MOVIE POSTERS WITH CATEGORY BADGES */}
+          {renderGrid(moviesPageResults)}
         </main>
       )}
 
@@ -1980,60 +2239,125 @@ export default function Home({ onSelectItem }) {
                 />
               </label>
 
+              {/* PASSWORD FIELD WITH EYE ICON */}
               <label style={labelStyle}>
                 Password
-                <input
-                  type={showPassword ? "text" : "password"}
-                  name="password"
-                  placeholder={
-                    authMode === "login"
-                      ? "Enter your password"
-                      : "Create a password"
-                  }
-                  autoComplete={
-                    authMode === "login"
-                      ? "current-password"
-                      : "new-password"
-                  }
-                  minLength="6"
-                  required
-                  style={inputStyle}
-                />
+
+                <div
+                  style={{
+                    position: "relative",
+                    width: "100%",
+                    marginTop: 8,
+                  }}
+                >
+                  <input
+                    type={showPassword ? "text" : "password"}
+                    name="password"
+                    placeholder={
+                      authMode === "login"
+                        ? "Enter your password"
+                        : "Create a password"
+                    }
+                    autoComplete={
+                      authMode === "login"
+                        ? "current-password"
+                        : "new-password"
+                    }
+                    minLength="6"
+                    required
+                    style={{
+                      ...inputStyle,
+                      marginTop: 0,
+                      paddingRight: 48,
+                    }}
+                  />
+
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((previous) => !previous)}
+                    aria-label={
+                      showPassword ? "Hide password" : "Show password"
+                    }
+                    title={showPassword ? "Hide password" : "Show password"}
+                    style={{
+                      position: "absolute",
+                      right: 14,
+                      top: "50%",
+                      transform: "translateY(-50%)",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      padding: 4,
+                      background: "transparent",
+                      border: "none",
+                      color: GOLD,
+                      cursor: "pointer",
+                    }}
+                  >
+                    <PasswordEyeIcon visible={showPassword} />
+                  </button>
+                </div>
               </label>
 
-              <label
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 8,
-                  color: MUTED,
-                  fontSize: 12,
-                  margin: "5px 0 14px",
-                  cursor: "pointer",
-                }}
-              >
-                <input
-                  type="checkbox"
-                  checked={showPassword}
-                  onChange={(e) =>
-                    setShowPassword(e.target.checked)
-                  }
-                />
-                Show password
-              </label>
-
+              {/* CONFIRM PASSWORD FIELD WITH SEPARATE EYE ICON */}
               {authMode === "register" && (
                 <label style={labelStyle}>
                   Confirm Password
-                  <input
-                    type={showPassword ? "text" : "password"}
-                    name="confirmPassword"
-                    placeholder="Re-enter your password"
-                    autoComplete="new-password"
-                    minLength="6"
-                    required
-                    style={inputStyle}
-                  />
+
+                  <div
+                    style={{
+                      position: "relative",
+                      width: "100%",
+                      marginTop: 8,
+                    }}
+                  >
+                    <input
+                      type={showConfirmPassword ? "text" : "password"}
+                      name="confirmPassword"
+                      placeholder="Re-enter your password"
+                      autoComplete="new-password"
+                      minLength="6"
+                      required
+                      style={{
+                        ...inputStyle,
+                        marginTop: 0,
+                        paddingRight: 48,
+                      }}
+                    />
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setShowConfirmPassword((previous) => !previous)
+                      }
+                      aria-label={
+                        showConfirmPassword
+                          ? "Hide confirm password"
+                          : "Show confirm password"
+                      }
+                      title={
+                        showConfirmPassword
+                          ? "Hide confirm password"
+                          : "Show confirm password"
+                      }
+                      style={{
+                        position: "absolute",
+                        right: 14,
+                        top: "50%",
+                        transform: "translateY(-50%)",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        padding: 4,
+                        background: "transparent",
+                        border: "none",
+                        color: GOLD,
+                        cursor: "pointer",
+                      }}
+                    >
+                      <PasswordEyeIcon visible={showConfirmPassword} />
+                    </button>
+                  </div>
                 </label>
               )}
 
