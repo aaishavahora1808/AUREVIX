@@ -1,4 +1,6 @@
 
+
+
 import React, { useState, useEffect } from "react";
 
 const GOLD = "#E8C879";
@@ -835,6 +837,13 @@ export default function Home({ onSelectItem }) {
     useState("");
 
   const [selectedItem, setSelectedItem] = useState(null);
+  const [loggedInUser, setLoggedInUser] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem("aurevixUser")) || null;
+    } catch {
+      return null;
+    }
+  });
   const [authMode, setAuthMode] = useState(null);
   const [authMessage, setAuthMessage] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -1259,37 +1268,64 @@ export default function Home({ onSelectItem }) {
           ))}
         </nav>
 
-        <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
-          <button
-            onClick={() => openAuth("login")}
-            style={{
-              color: "#F4E8C8",
-              background: "rgba(255,255,255,0.05)",
-              border: "1px solid rgba(232,200,121,0.55)",
-              padding: "11px 19px",
-              borderRadius: 30,
-              fontWeight: 800,
-              cursor: "pointer",
-            }}
-          >
-            Log In
-          </button>
+        <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+          {loggedInUser ? (
+            <>
+              <span style={{ color: GOLD, fontWeight: 800, fontSize: 14 }}>
+                Hi, {loggedInUser.FullName || loggedInUser.Email}
+              </span>
+              <button
+                onClick={() => {
+                  localStorage.removeItem("aurevixUser");
+                  setLoggedInUser(null);
+                }}
+                style={{
+                  color: "#F4E8C8",
+                  background: "rgba(255,255,255,0.05)",
+                  border: "1px solid rgba(232,200,121,0.55)",
+                  padding: "11px 19px",
+                  borderRadius: 30,
+                  fontWeight: 800,
+                  cursor: "pointer",
+                }}
+              >
+                Log Out
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                onClick={() => openAuth("login")}
+                style={{
+                  color: "#F4E8C8",
+                  background: "rgba(255,255,255,0.05)",
+                  border: "1px solid rgba(232,200,121,0.55)",
+                  padding: "11px 19px",
+                  borderRadius: 30,
+                  fontWeight: 800,
+                  cursor: "pointer",
+                }}
+              >
+                Log In
+              </button>
 
-          <button
-            onClick={() => openAuth("register")}
-            style={{
-              color: BLACK,
-              background: "linear-gradient(120deg,#F5E4B2,#D9B65D)",
-              border: "1px solid #F0D99A",
-              padding: "11px 19px",
-              borderRadius: 30,
-              fontWeight: 900,
-              cursor: "pointer",
-              boxShadow: "0 7px 22px rgba(217,182,93,0.18)",
-            }}
-          >
-            Join AUREVIX
-          </button>
+              <button
+                onClick={() => openAuth("register")}
+                style={{
+                  color: BLACK,
+                  background: "linear-gradient(120deg,#F5E4B2,#D9B65D)",
+                  border: "1px solid #F0D99A",
+                  padding: "11px 19px",
+                  borderRadius: 30,
+                  fontWeight: 900,
+                  cursor: "pointer",
+                  boxShadow: "0 7px 22px rgba(217,182,93,0.18)",
+                }}
+              >
+                Join AUREVIX
+              </button>
+            </>
+          )}
         </div>
       </header>
 
@@ -2170,29 +2206,77 @@ export default function Home({ onSelectItem }) {
             </p>
 
             <form
-              onSubmit={(e) => {
+              onSubmit={async (e) => {
                 e.preventDefault();
 
                 const form = e.currentTarget;
                 const password = form.elements.password.value;
+                const email = form.elements.email.value.trim();
 
                 if (authMode === "register") {
                   const confirmPassword =
                     form.elements.confirmPassword.value;
 
                   if (password !== confirmPassword) {
-                    setAuthMessage(
-                      "Passwords do not match. Please try again."
-                    );
+                    setAuthMessage("Passwords do not match. Please try again.");
                     return;
                   }
+                }
 
+                const apiUrl =
+                  authMode === "login"
+                    ? "http://127.0.0.1:8000/api/login/"
+                    : "http://127.0.0.1:8000/api/register/";
+
+                const requestData =
+                  authMode === "login"
+                    ? {
+                        Email: email,
+                        Password: password,
+                      }
+                    : {
+                        FullName: form.elements.fullName.value.trim(),
+                        Phone: form.elements.phone.value.trim(),
+                        Email: email,
+                        Password: password,
+                      };
+
+                try {
+                  setAuthMessage("Please wait...");
+
+                  const response = await fetch(apiUrl, {
+                    method: "POST",
+                    headers: {
+                      "Content-Type": "application/json",
+                    },
+                    body: JSON.stringify(requestData),
+                  });
+
+                  const data = await response.json();
+
+                  if (response.ok && data.success) {
+                    if (authMode === "login") {
+                      setLoggedInUser(data.user);
+                      localStorage.setItem("aurevixUser", JSON.stringify(data.user));
+                      setPage("Home");
+                      setAuthMode(null);
+                      setAuthMessage("");
+                      setShowPassword(false);
+                      setShowConfirmPassword(false);
+                    } else {
+                      setAuthMessage(data.message || "Account created successfully!");
+                    }
+                  } else {
+                    const errorMessage = data.message ||
+                      (data.errors
+                        ? Object.values(data.errors).flat().join(" ")
+                        : "Something went wrong.");
+                    setAuthMessage(errorMessage);
+                  }
+                } catch (error) {
+                  console.error("API Error:", error);
                   setAuthMessage(
-                    "Your registration details are ready! Account creation will be connected later."
-                  );
-                } else {
-                  setAuthMessage(
-                    "Your login details are ready! Sign-in will be connected later."
+                    "Backend connection failed. Please check that Django server is running."
                   );
                 }
               }}
@@ -2369,15 +2453,30 @@ export default function Home({ onSelectItem }) {
                     borderRadius: 10,
                     fontSize: 12,
                     lineHeight: 1.5,
-                    color: authMessage.startsWith("Passwords")
-                      ? "#FFD9D9"
-                      : "#D9F5E4",
-                    background: authMessage.startsWith("Passwords")
-                      ? "rgba(190,65,65,0.16)"
-                      : "rgba(57,145,99,0.16)",
-                    border: authMessage.startsWith("Passwords")
-                      ? "1px solid rgba(240,120,120,0.3)"
-                      : "1px solid rgba(103,207,151,0.3)",
+                    color:
+                      authMessage.startsWith("Passwords") ||
+                      authMessage.startsWith("Invalid") ||
+                      authMessage.startsWith("Email already") ||
+                      authMessage.startsWith("Backend connection") ||
+                      authMessage.startsWith("Something went")
+                        ? "#FFD9D9"
+                        : "#D9F5E4",
+                    background:
+                      authMessage.startsWith("Passwords") ||
+                      authMessage.startsWith("Invalid") ||
+                      authMessage.startsWith("Email already") ||
+                      authMessage.startsWith("Backend connection") ||
+                      authMessage.startsWith("Something went")
+                        ? "rgba(190,65,65,0.16)"
+                        : "rgba(57,145,99,0.16)",
+                    border:
+                      authMessage.startsWith("Passwords") ||
+                      authMessage.startsWith("Invalid") ||
+                      authMessage.startsWith("Email already") ||
+                      authMessage.startsWith("Backend connection") ||
+                      authMessage.startsWith("Something went")
+                        ? "1px solid rgba(240,120,120,0.3)"
+                        : "1px solid rgba(103,207,151,0.3)",
                   }}
                 >
                   {authMessage}
@@ -2533,3 +2632,7 @@ export default function Home({ onSelectItem }) {
     </div>
   );
 }
+
+
+
+
