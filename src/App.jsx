@@ -13,7 +13,101 @@ import Ticket from "./components/ticket";
 import Profile from "./components/profile";
 import MovieManagement from "./components/movie-management";
 
+const API_URL = "http://127.0.0.1:8000/api";
+const REFRESH_API_URL = `${API_URL}/token/refresh/`;
+
+// ==========================================
+// AUTOMATIC JWT TOKEN REFRESH
+// ==========================================
+
+const authorizedFetch = async (url, options = {}) => {
+
+  let accessToken =
+    localStorage.getItem("aurevixAccessToken") ||
+    localStorage.getItem("aurevixAccess");
+
+  const refreshToken =
+    localStorage.getItem("aurevixRefreshToken") ||
+    localStorage.getItem("aurevixRefresh");
+
+  if (!accessToken) {
+    throw new Error("Access token not found. Please login again.");
+  }
+
+  const makeRequest = (token) => {
+
+    const headers = {
+      ...(options.headers || {}),
+      Authorization: `Bearer ${token}`
+    };
+
+    return fetch(url, {
+      ...options,
+      headers
+    });
+  };
+
+  let response = await makeRequest(accessToken);
+
+  if (response.status === 401) {
+
+    if (!refreshToken) {
+      throw new Error("Session expired. Please login again.");
+    }
+
+    try {
+
+      const refreshResponse = await fetch(REFRESH_API_URL, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          refresh: refreshToken
+        })
+      });
+
+      const refreshData = await refreshResponse.json();
+
+      if (!refreshResponse.ok || !refreshData.access) {
+        throw new Error("Token refresh failed.");
+      }
+
+      accessToken = refreshData.access;
+
+      localStorage.setItem("aurevixAccessToken", accessToken);
+      localStorage.setItem("aurevixAccess", accessToken);
+
+      response = await makeRequest(accessToken);
+
+      if (response.status === 401) {
+        throw new Error("Session expired. Please login again.");
+      }
+
+    } catch (error) {
+
+      localStorage.removeItem("aurevixAccessToken");
+      localStorage.removeItem("aurevixAccess");
+      localStorage.removeItem("aurevixRefreshToken");
+      localStorage.removeItem("aurevixRefresh");
+      localStorage.removeItem("aurevixUser");
+
+      throw new Error(
+        error.message || "Session expired. Please login again."
+      );
+    }
+  }
+
+  return response;
+};
+
+
+// ==========================================
+// APP
+// ==========================================
+
 function App() {
+
   const [selectedItem, setSelectedItem] = useState(null);
   const [selectedTheatre, setSelectedTheatre] = useState(null);
   const [selectedShow, setSelectedShow] = useState(null);
@@ -26,50 +120,89 @@ function App() {
   const [currentPage, setCurrentPage] = useState("home");
   const [pendingPage, setPendingPage] = useState(null);
 
-  // Restore Logged-In User
-  const [authUser, setAuthUser] = useState(() => {
-    try {
-      const savedUser = localStorage.getItem("aurevixUser");
-      const token = localStorage.getItem("aurevixAccessToken");
+  const [processing, setProcessing] = useState(false);
 
-      return savedUser && token ? JSON.parse(savedUser) : null;
+
+  // ==========================================
+  // RESTORE LOGGED-IN USER
+  // ==========================================
+
+  const [authUser, setAuthUser] = useState(() => {
+
+    try {
+
+      const savedUser = localStorage.getItem("aurevixUser");
+
+      const token =
+        localStorage.getItem("aurevixAccessToken") ||
+        localStorage.getItem("aurevixAccess");
+
+      return savedUser && token
+        ? JSON.parse(savedUser)
+        : null;
+
     } catch (error) {
+
       console.error("Could not restore login:", error);
+
       localStorage.removeItem("aurevixUser");
+
       return null;
     }
   });
 
-  // JWT Authentication Check
+
   const isAuthenticated = Boolean(
-    authUser && localStorage.getItem("aurevixAccessToken")
+    authUser &&
+    (
+      localStorage.getItem("aurevixAccessToken") ||
+      localStorage.getItem("aurevixAccess")
+    )
   );
 
-  // Login Success
+
+  // ==========================================
+  // LOGIN SUCCESS
+  // ==========================================
+
   const handleAuthSuccess = (user) => {
+
     if (!user) return;
 
     setAuthUser(user);
 
     try {
-      localStorage.setItem("aurevixUser", JSON.stringify(user));
+
+      localStorage.setItem(
+        "aurevixUser",
+        JSON.stringify(user)
+      );
+
     } catch (error) {
+
       console.error("Could not save login:", error);
     }
 
-    // Continue pending booking after login
     if (pendingPage) {
+
       setCurrentPage(pendingPage);
       setPendingPage(null);
     }
   };
 
-  // Logout
+
+  // ==========================================
+  // LOGOUT
+  // ==========================================
+
   const handleLogout = () => {
+
     setAuthUser(null);
 
     localStorage.removeItem("aurevixAccessToken");
+    localStorage.removeItem("aurevixAccess");
     localStorage.removeItem("aurevixRefreshToken");
+    localStorage.removeItem("aurevixRefresh");
     localStorage.removeItem("aurevixUser");
 
     setPendingPage(null);
@@ -78,14 +211,21 @@ function App() {
     setSelectedItem(null);
     setSelectedTheatre(null);
     setSelectedShow(null);
+
     setPendingPayment(null);
     setConfirmedBooking(null);
     setBookingId("");
   };
 
-  // Protected Page Check
+
+  // ==========================================
+  // LOGIN REQUIRED CHECK
+  // ==========================================
+
   const requireLogin = (page) => {
+
     if (!isAuthenticated) {
+
       setPendingPage(page);
       setCurrentPage("home");
 
@@ -95,29 +235,47 @@ function App() {
     }
 
     setCurrentPage(page);
+
     return true;
   };
 
-  // Select Movie
+
+  // ==========================================
+  // SELECT MOVIE
+  // ==========================================
+
   const handleSelectMovie = (item) => {
+
     setSelectedItem(item);
+
     setSelectedTheatre(null);
     setSelectedShow(null);
+
     setPendingPayment(null);
     setConfirmedBooking(null);
     setBookingId("");
+
     setPendingPage(null);
+
     setCurrentPage("details");
   };
 
-  // Book Now - Login Required
+
+  // ==========================================
+  // BOOK NOW
+  // ==========================================
+
   const handleBookNow = (item) => {
+
     setSelectedItem(item || selectedItem);
+
     setSelectedTheatre(null);
     setSelectedShow(null);
+
     setPendingPayment(null);
 
     if (!isAuthenticated) {
+
       setPendingPage("theater");
       setCurrentPage("home");
 
@@ -129,20 +287,34 @@ function App() {
     setCurrentPage("theater");
   };
 
-  // Select Theatre
+
+  // ==========================================
+  // SELECT THEATRE
+  // ==========================================
+
   const handleSelectTheatre = (theatre) => {
+
     if (!isAuthenticated) {
+
       requireLogin("theater");
+
       return;
     }
 
     setSelectedTheatre(theatre);
+
     setCurrentPage("show");
   };
 
-  // Select Show
+
+  // ==========================================
+  // SELECT SHOW
+  // ==========================================
+
   const handleShowContinue = (booking) => {
+
     if (!isAuthenticated) {
+
       setPendingPage("seat");
       setCurrentPage("home");
 
@@ -152,101 +324,386 @@ function App() {
     }
 
     setSelectedShow(booking);
+
     setCurrentPage("seat");
   };
 
-  // Select Seats
-  const handleSeatContinue = (booking) => {
+
+  // ==========================================
+  // CREATE BOOKING IN DATABASE
+  // ==========================================
+
+  const handleSeatContinue = async (booking) => {
+
     if (!isAuthenticated) {
+
       requireLogin("seat");
+
       return;
     }
 
-    setSelectedShow(booking);
-    setCurrentPage("payment");
-  };
-
-  // Payment
-  const handlePayment = (paymentDetails) => {
-    if (!isAuthenticated) {
-      requireLogin("payment");
-      return;
-    }
-
-    setPendingPayment(paymentDetails);
-    setCurrentPage("pincode");
-  };
-
-  // Successful Payment
-  const handlePaymentSuccess = (verifiedDetails) => {
-    if (!isAuthenticated) {
-      requireLogin("payment");
-      return;
-    }
-
-    const newBookingId = `AUR${Date.now().toString().slice(-8)}`;
-
-    const newBooking = {
-      ...pendingPayment,
-      ...verifiedDetails,
-      paymentStatus: "Demo Payment Successful",
-      paymentVerified: true,
-    };
-
-    setConfirmedBooking(newBooking);
-    setBookingId(newBookingId);
-
-    const movieName =
-      newBooking?.movie?.title ||
-      newBooking?.movie?.name ||
-      newBooking?.movie ||
-      "Selected Movie";
-
-    const theatreName =
-      newBooking?.theatre?.name ||
-      newBooking?.theatre ||
-      "Selected Theatre";
-
-    const savedBooking = {
-      ...newBooking,
-      bookingId: newBookingId,
-      movieName,
-      theatreName,
-    };
+    if (processing) return;
 
     try {
-      const oldBookings =
-        JSON.parse(localStorage.getItem("aurevixBookings")) || [];
 
-      localStorage.setItem(
-        "aurevixBookings",
-        JSON.stringify([savedBooking, ...oldBookings])
+      setProcessing(true);
+
+      if (!booking?.ShowID || !booking?.seatIds?.length) {
+
+        throw new Error(
+          "ShowID or selected Seat IDs are missing."
+        );
+      }
+
+      const response = await authorizedFetch(
+        `${API_URL}/create-booking/`,
+        {
+          method: "POST",
+
+          headers: {
+            "Content-Type": "application/json"
+          },
+
+          body: JSON.stringify({
+            ShowID: booking.ShowID,
+            seatIds: booking.seatIds
+          })
+        }
       );
-    } catch (error) {
-      console.error("Could not save booking:", error);
-    }
 
-    setPendingPayment(null);
-    setCurrentPage("confirmation");
+      const result = await response.json();
+
+      if (!response.ok || !result.success) {
+
+        throw new Error(
+          result.message || "Booking creation failed."
+        );
+      }
+
+      const databaseBooking = result.booking;
+
+      const updatedBooking = {
+        ...booking,
+
+        BookingID: databaseBooking.BookingID,
+        bookingId: databaseBooking.BookingID,
+
+        UserID: databaseBooking.UserID,
+        ShowID: databaseBooking.ShowID,
+
+        totalAmount: Number(databaseBooking.TotalAmount),
+
+        BookingStatus: databaseBooking.BookingStatus,
+        PaymentStatus: databaseBooking.PaymentStatus,
+
+        seats: databaseBooking.Seats.map(
+          (seat) => seat.SeatNumber
+        ),
+
+        seatIds: databaseBooking.Seats.map(
+          (seat) => seat.SeatID
+        ),
+
+        databaseBooking: databaseBooking
+      };
+
+      setSelectedShow(updatedBooking);
+
+      setCurrentPage("payment");
+
+    } catch (error) {
+
+      console.error("Create booking error:", error);
+
+      alert(error.message || "Unable to create booking.");
+
+    } finally {
+
+      setProcessing(false);
+    }
   };
 
-  // Back to Home
+
+  // ==========================================
+  // CREATE PAYMENT IN DATABASE
+  // ==========================================
+
+  const handlePayment = async (paymentDetails) => {
+
+    if (!isAuthenticated) {
+
+      requireLogin("payment");
+
+      return;
+    }
+
+    if (processing) return;
+
+    try {
+
+      setProcessing(true);
+
+      const currentBooking =
+        paymentDetails?.BookingID ||
+        paymentDetails?.bookingId;
+
+      if (!currentBooking) {
+
+        throw new Error(
+          "Database BookingID not found. Please select seats again."
+        );
+      }
+
+      const response = await authorizedFetch(
+        `${API_URL}/create-payment/`,
+        {
+          method: "POST",
+
+          headers: {
+            "Content-Type": "application/json"
+          },
+
+          body: JSON.stringify({
+            BookingID: currentBooking,
+
+            PaymentMethod: paymentDetails.paymentMethod
+          })
+        }
+      );
+
+      const result = await response.json();
+
+      if (!response.ok || !result.success) {
+
+        throw new Error(
+          result.message || "Payment creation failed."
+        );
+      }
+
+      const databasePayment = result.payment;
+
+      const updatedPayment = {
+        ...paymentDetails,
+
+        PaymentID: databasePayment.PaymentID,
+
+        TransactionID: databasePayment.TransactionID,
+
+        PaymentMethod: databasePayment.PaymentMethod,
+
+        Amount: databasePayment.Amount,
+
+        PaymentStatus: databasePayment.PaymentStatus,
+
+        BookingID: databasePayment.BookingID
+      };
+
+      setPendingPayment(updatedPayment);
+
+      setCurrentPage("pincode");
+
+    } catch (error) {
+
+      console.error("Create payment error:", error);
+
+      alert(error.message || "Unable to create payment.");
+
+    } finally {
+
+      setProcessing(false);
+    }
+  };
+
+
+  // ==========================================
+  // VERIFY PAYMENT IN DATABASE
+  // ==========================================
+
+  const handlePaymentSuccess = async (verifiedDetails) => {
+
+    if (!isAuthenticated) {
+
+      requireLogin("payment");
+
+      return;
+    }
+
+    if (processing) return;
+
+    try {
+
+      setProcessing(true);
+
+      const paymentId =
+        verifiedDetails?.PaymentID ||
+        pendingPayment?.PaymentID;
+
+      if (!paymentId) {
+
+        throw new Error(
+          "PaymentID not found. Please try payment again."
+        );
+      }
+
+      const response = await authorizedFetch(
+        `${API_URL}/verify-payment/`,
+        {
+          method: "POST",
+
+          headers: {
+            "Content-Type": "application/json"
+          },
+
+          body: JSON.stringify({
+            PaymentID: paymentId,
+            DemoResult: "success"
+          })
+        }
+      );
+
+      const result = await response.json();
+
+      if (!response.ok || !result.success) {
+
+        throw new Error(
+          result.message || "Payment verification failed."
+        );
+      }
+
+      const databaseBooking = result.booking;
+      const databasePayment = result.payment;
+
+      const newBooking = {
+        ...selectedShow,
+        ...pendingPayment,
+        ...verifiedDetails,
+
+        BookingID: databaseBooking.BookingID,
+        bookingId: databaseBooking.BookingID,
+
+        PaymentID: databasePayment.PaymentID,
+
+        TransactionID: databasePayment.TransactionID,
+
+        PaymentMethod: databasePayment.PaymentMethod,
+
+        totalAmount: Number(databasePayment.Amount),
+
+        paymentStatus: databasePayment.PaymentStatus,
+
+        PaymentStatus: databaseBooking.PaymentStatus,
+
+        BookingStatus: databaseBooking.BookingStatus,
+
+        paymentVerified: true
+      };
+
+      const newBookingId = String(
+        databaseBooking.BookingID
+      );
+
+      setConfirmedBooking(newBooking);
+
+      setBookingId(newBookingId);
+
+
+      // MOVIE NAME
+
+      const movieName =
+        newBooking?.movie?.title ||
+        newBooking?.movie?.name ||
+        newBooking?.movie ||
+        "Selected Movie";
+
+
+      // THEATRE NAME
+
+      const theatreName =
+        newBooking?.theatre?.name ||
+        newBooking?.theatre ||
+        "Selected Theatre";
+
+
+      // SAVE BOOKING HISTORY
+
+      const savedBooking = {
+        ...newBooking,
+
+        bookingId: newBookingId,
+
+        movieName,
+        theatreName
+      };
+
+      try {
+
+        const oldBookings = JSON.parse(
+          localStorage.getItem("aurevixBookings") || "[]"
+        );
+
+        localStorage.setItem(
+          "aurevixBookings",
+          JSON.stringify([
+            savedBooking,
+            ...oldBookings
+          ])
+        );
+
+      } catch (error) {
+
+        console.error("Could not save booking:", error);
+      }
+
+      setPendingPayment(null);
+
+      setCurrentPage("confirmation");
+
+    } catch (error) {
+
+      console.error("Payment verification error:", error);
+
+      alert(error.message || "Payment verification failed.");
+
+    } finally {
+
+      setProcessing(false);
+    }
+  };
+
+
+  // ==========================================
+  // BACK TO HOME
+  // ==========================================
+
   const handleGoHome = () => {
+
     setSelectedItem(null);
     setSelectedTheatre(null);
     setSelectedShow(null);
+
     setPendingPayment(null);
     setConfirmedBooking(null);
+
     setBookingId("");
     setPendingPage(null);
+
     setCurrentPage("home");
   };
 
+
+  // ==========================================
+  // UI
+  // ==========================================
+
   return (
+
     <>
-      {/* Navigation Buttons */}
+
+      {/* NAVIGATION BUTTONS */}
+
       {currentPage !== "profile" &&
         currentPage !== "movie-management" && (
+
           <div
             style={{
               position: "fixed",
@@ -256,9 +713,10 @@ function App() {
               display: "flex",
               flexDirection: "column",
               gap: "10px",
-              alignItems: "flex-end",
+              alignItems: "flex-end"
             }}
           >
+
             <button
               onClick={() => setCurrentPage("movie-management")}
               style={{
@@ -270,11 +728,12 @@ function App() {
                 fontWeight: "bold",
                 fontSize: "14px",
                 cursor: "pointer",
-                boxShadow: "0 5px 20px rgba(0,0,0,0.35)",
+                boxShadow: "0 5px 20px rgba(0,0,0,0.35)"
               }}
             >
               🎬 Movie Management
             </button>
+
 
             <button
               onClick={() => requireLogin("profile")}
@@ -287,109 +746,160 @@ function App() {
                 fontWeight: "bold",
                 fontSize: "14px",
                 cursor: "pointer",
-                boxShadow: "0 5px 20px rgba(0,0,0,0.35)",
+                boxShadow: "0 5px 20px rgba(0,0,0,0.35)"
               }}
             >
               👤 My Profile
             </button>
+
           </div>
         )}
 
-      {/* Home Page */}
+
+      {/* HOME PAGE */}
+
       {currentPage === "home" && (
+
         <Home
           onSelectItem={handleSelectMovie}
           authUser={authUser}
           onAuthSuccess={handleAuthSuccess}
           onLogout={handleLogout}
         />
+
       )}
 
-      {/* Details Page */}
+
+      {/* DETAILS PAGE */}
+
       {currentPage === "details" && (
+
         <Details
           item={selectedItem}
           onBack={() => setCurrentPage("home")}
           onBookNow={handleBookNow}
         />
+
       )}
 
-      {/* Theatre Page */}
+
+      {/* THEATRE PAGE */}
+
       {currentPage === "theater" && isAuthenticated && (
+
         <Theater
           selectedMovie={selectedItem}
           onBack={() => setCurrentPage("details")}
           onSelectTheatre={handleSelectTheatre}
         />
+
       )}
 
-      {/* Show Page */}
+
+      {/* SHOW PAGE */}
+
       {currentPage === "show" && isAuthenticated && (
+
         <Show
           selectedMovie={selectedItem}
           selectedTheatre={selectedTheatre}
           onBack={() => setCurrentPage("theater")}
           onContinue={handleShowContinue}
         />
+
       )}
 
-      {/* Seat Page */}
+
+      {/* SEAT PAGE */}
+
       {currentPage === "seat" && isAuthenticated && (
+
         <Seat
           selectedBooking={selectedShow}
           onBack={() => setCurrentPage("show")}
           onContinue={handleSeatContinue}
         />
+
       )}
 
-      {/* Payment Page */}
+
+      {/* PAYMENT PAGE */}
+
       {currentPage === "payment" && isAuthenticated && (
+
         <Payment
           booking={selectedShow}
           onBack={() => setCurrentPage("seat")}
           onPayment={handlePayment}
         />
+
       )}
 
-      {/* PIN CODE Page */}
+
+      {/* PIN CODE PAGE */}
+
       {currentPage === "pincode" && isAuthenticated && (
+
         <PinCode
           booking={pendingPayment}
           onBack={() => setCurrentPage("payment")}
           onPaymentSuccess={handlePaymentSuccess}
         />
+
       )}
 
-      {/* Confirmation Page */}
+
+      {/* CONFIRMATION PAGE */}
+
       {currentPage === "confirmation" && isAuthenticated && (
+
         <Confirmation
           booking={confirmedBooking}
           bookingId={bookingId}
           onHome={handleGoHome}
           onViewTicket={() => requireLogin("ticket")}
         />
+
       )}
 
-      {/* Ticket Page */}
+
+      {/* TICKET PAGE */}
+
       {currentPage === "ticket" && isAuthenticated && (
+
         <Ticket
           booking={confirmedBooking}
           bookingId={bookingId}
           onBack={() => setCurrentPage("confirmation")}
           onHome={handleGoHome}
         />
+
       )}
 
-      {/* Profile Page */}
+
+      {/* PROFILE PAGE */}
+
       {currentPage === "profile" && isAuthenticated && (
-        <Profile onBack={handleGoHome} />
+
+        <Profile
+          onBack={handleGoHome}
+        />
+
       )}
 
-      {/* Movie Management Page */}
+
+      {/* MOVIE MANAGEMENT PAGE */}
+
       {currentPage === "movie-management" && (
-        <MovieManagement onBack={handleGoHome} />
+
+        <MovieManagement
+          onBack={handleGoHome}
+        />
+
       )}
+
     </>
+
   );
 }
 

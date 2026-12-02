@@ -8,6 +8,7 @@ const TEXT = "#F7F3E9";
 const MUTED = "#B9C2D7";
 
 function Confirmation({ booking, bookingId, onHome, onViewTicket }) {
+
   const movieName =
     booking?.movie?.title ||
     booking?.movie?.name ||
@@ -25,7 +26,17 @@ function Confirmation({ booking, bookingId, onHome, onViewTicket }) {
     ? booking.seats.join(", ")
     : "—";
 
-  const totalAmount = booking?.totalAmount || 0;
+  const totalAmount =
+    booking?.totalAmount ||
+    booking?.Amount ||
+    0;
+
+  const actualBookingId =
+    bookingId ||
+    booking?.BookingID ||
+    booking?.booking_id ||
+    booking?.id ||
+    "AUREVIX-DEMO";
 
   const details = [
     ["Movie", movieName],
@@ -36,6 +47,7 @@ function Confirmation({ booking, bookingId, onHome, onViewTicket }) {
     ["Show Time", booking?.time || "—"],
     ["Selected Seats", seats],
     ["Payment Method", booking?.paymentMethod || "—"],
+    ["Payment Status", booking?.paymentStatus || "Demo Payment Successful"],
     ["Total Amount", `₹${totalAmount}`],
   ];
 
@@ -84,6 +96,8 @@ function Confirmation({ booking, bookingId, onHome, onViewTicket }) {
           </h2>
         </div>
 
+        {/* SUCCESS ICON */}
+
         <div
           style={{
             width: "85px",
@@ -102,7 +116,13 @@ function Confirmation({ booking, bookingId, onHome, onViewTicket }) {
           ✓
         </div>
 
-        <h1 style={{ color: GOLD, fontSize: "34px", margin: "0 0 12px" }}>
+        <h1
+          style={{
+            color: GOLD,
+            fontSize: "34px",
+            margin: "0 0 12px",
+          }}
+        >
           Booking Confirmed!
         </h1>
 
@@ -114,10 +134,12 @@ function Confirmation({ booking, bookingId, onHome, onViewTicket }) {
             marginBottom: "30px",
           }}
         >
-          Your demo booking details are ready.
+          Your booking has been confirmed successfully.
           <br />
           Thank you for choosing AUREVIX!
         </p>
+
+        {/* BOOKING CARD */}
 
         <div
           style={{
@@ -129,6 +151,9 @@ function Confirmation({ booking, bookingId, onHome, onViewTicket }) {
             boxShadow: "0 12px 35px rgba(0,0,0,0.25)",
           }}
         >
+
+          {/* BOOKING REFERENCE */}
+
           <div
             style={{
               textAlign: "center",
@@ -160,11 +185,19 @@ function Confirmation({ booking, bookingId, onHome, onViewTicket }) {
                 letterSpacing: "1px",
               }}
             >
-              {bookingId || "AUREVIX-DEMO"}
+              {actualBookingId}
             </h3>
           </div>
 
-          <h3 style={{ color: GOLD, marginTop: 0, marginBottom: "20px" }}>
+          {/* BOOKING DETAILS */}
+
+          <h3
+            style={{
+              color: GOLD,
+              marginTop: 0,
+              marginBottom: "20px",
+            }}
+          >
             Booking Details
           </h3>
 
@@ -180,13 +213,23 @@ function Confirmation({ booking, bookingId, onHome, onViewTicket }) {
                 borderBottom: "1px solid #ffffff12",
               }}
             >
-              <span style={{ color: MUTED, fontSize: "14px", flex: "1" }}>
+              <span
+                style={{
+                  color: MUTED,
+                  fontSize: "14px",
+                  flex: "1",
+                }}
+              >
                 {label}
               </span>
 
               <span
                 style={{
-                  color: label === "Total Amount" ? GOLD : TEXT,
+                  color:
+                    label === "Total Amount" ||
+                    label === "Payment Status"
+                      ? GOLD
+                      : TEXT,
                   fontWeight: "bold",
                   fontSize: "14px",
                   textAlign: "right",
@@ -199,23 +242,27 @@ function Confirmation({ booking, bookingId, onHome, onViewTicket }) {
             </div>
           ))}
 
+          {/* SUCCESS MESSAGE */}
+
           <div
             style={{
               marginTop: "22px",
-              padding: "13px",
+              padding: "15px",
               background: "#E8C87915",
               border: `1px solid ${GOLD}55`,
               borderRadius: "10px",
               color: GOLD,
               textAlign: "center",
-              fontSize: "13px",
+              fontSize: "14px",
               lineHeight: "1.6",
             }}
           >
-            Demo booking confirmation. No real payment has been processed.
-            A payment gateway will be connected later.
+            ✓ Your booking details are confirmed successfully!
           </div>
+
         </div>
+
+        {/* VIEW TICKET BUTTON */}
 
         <button
           onClick={onViewTicket}
@@ -234,6 +281,8 @@ function Confirmation({ booking, bookingId, onHome, onViewTicket }) {
           View Ticket →
         </button>
 
+        {/* HOME BUTTON */}
+
         <div>
           <button
             onClick={onHome}
@@ -251,6 +300,7 @@ function Confirmation({ booking, bookingId, onHome, onViewTicket }) {
             Back to Home
           </button>
         </div>
+
       </div>
     </div>
   );

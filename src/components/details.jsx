@@ -18,6 +18,7 @@ const normalizeName = (value = "") =>
 const makeCast = (entries) =>
   entries.split(";").filter(Boolean).map((entry) => {
     const [name, ...role] = entry.split("|");
+
     return {
       name: name.trim(),
       character: role.join("|").trim() || "Role TBA",
@@ -172,7 +173,6 @@ async function fetchWikipediaActorPhoto(actorName) {
   if (!name) return "";
 
   try {
-    // First try the actor's exact Wikipedia page
     const directUrl =
       "https://en.wikipedia.org/api/rest_v1/page/summary/" +
       encodeURIComponent(name.replace(/ /g, "_"));
@@ -190,7 +190,6 @@ async function fetchWikipediaActorPhoto(actorName) {
       if (directImage) return directImage;
     }
 
-    // Search Wikipedia if exact page was not found
     const searchUrl =
       "https://en.wikipedia.org/w/api.php?" +
       new URLSearchParams({
@@ -311,7 +310,7 @@ async function fetchCommonsActorPhoto(actorName) {
 
     return "";
   } catch (error) {
-    console.log("Commons photo error:", name, error);
+    console.log("Commons photo error:", error);
     return "";
   }
 }
@@ -440,12 +439,14 @@ export default function Details({
   onBookNow,
 }) {
   const [image, setImage] = useState("");
+
   const [description, setDescription] = useState(
     "Discover the story behind this title."
   );
 
   const [loading, setLoading] = useState(true);
   const [showMore, setShowMore] = useState(false);
+
   const [actors, setActors] = useState([]);
   const [actorsLoading, setActorsLoading] = useState(false);
 
@@ -495,8 +496,6 @@ export default function Details({
 
         if (cancelled) return;
 
-        // Keep the poster supplied by Home.jsx.
-        // Use Wikipedia image only if no poster exists.
         if (
           !item.poster &&
           !item.image &&
@@ -544,7 +543,6 @@ export default function Details({
       setActors([]);
       setActorsLoading(true);
 
-      // First use cast received from Home.jsx.
       const receivedCast =
         item.castDetails ||
         item.cast ||
@@ -552,7 +550,6 @@ export default function Details({
         item.starring ||
         [];
 
-      // If Home has no Gujarati cast, use local Gujarati cast data.
       const localGujaratiCast = getGujaratiCast(item.title);
 
       const selectedCast =
@@ -564,7 +561,6 @@ export default function Details({
 
       if (cancelled) return;
 
-      // Show actor names and characters immediately.
       setActors(formattedActors);
 
       if (!formattedActors.length) {
@@ -754,19 +750,7 @@ export default function Details({
               marginTop: 25,
             }}
           >
-            <button
-              style={{
-                ...buttonStyle,
-                background: GOLD,
-                color: BACKGROUND,
-              }}
-              onClick={() => {
-                alert("Play feature will be connected later.");
-              }}
-            >
-              ▶ Play
-            </button>
-
+            {/* BOOK NOW BUTTON */}
             <button
               style={{
                 ...buttonStyle,
@@ -779,6 +763,7 @@ export default function Details({
               🎟 Book Now
             </button>
 
+            {/* MORE INFO BUTTON */}
             <button
               style={{
                 ...buttonStyle,

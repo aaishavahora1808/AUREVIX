@@ -1,5 +1,6 @@
 
 import React from "react";
+import { QRCodeCanvas } from "qrcode.react";
 
 const GOLD = "#E8C879";
 const BG = "#10182B";
@@ -8,6 +9,7 @@ const TEXT = "#F7F3E9";
 const MUTED = "#B9C2D7";
 
 function Ticket({ booking, bookingId, onBack, onHome }) {
+
   const movieName =
     booking?.movie?.title ||
     booking?.movie?.name ||
@@ -26,6 +28,19 @@ function Ticket({ booking, bookingId, onBack, onHome }) {
     : "—";
 
   const totalAmount = booking?.totalAmount || 0;
+
+  const actualBookingId =
+    bookingId ||
+    booking?.BookingID ||
+    booking?.booking_id ||
+    booking?.id ||
+    "AUREVIX-DEMO";
+
+  // QR CODE DATA
+  const qrData = JSON.stringify({
+    app: "AUREVIX",
+    bookingId: actualBookingId,
+  });
 
   const ticketDetails = [
     ["Theatre", theatreName],
@@ -91,6 +106,8 @@ function Ticket({ booking, bookingId, onBack, onHome }) {
           </button>
         </div>
 
+        {/* PAGE HEADING */}
+
         <div
           style={{
             textAlign: "center",
@@ -113,6 +130,8 @@ function Ticket({ booking, bookingId, onBack, onHome }) {
           </p>
         </div>
 
+        {/* TICKET CARD */}
+
         <div
           style={{
             background: CARD,
@@ -122,6 +141,9 @@ function Ticket({ booking, bookingId, onBack, onHome }) {
             boxShadow: "0 15px 40px rgba(0,0,0,0.3)",
           }}
         >
+
+          {/* MOVIE HEADER */}
+
           <div
             style={{
               background: "linear-gradient(135deg, #273653, #18233A)",
@@ -163,7 +185,10 @@ function Ticket({ booking, bookingId, onBack, onHome }) {
             </p>
           </div>
 
+          {/* TICKET DETAILS */}
+
           <div style={{ padding: "25px 24px" }}>
+
             <div
               style={{
                 display: "flex",
@@ -177,8 +202,9 @@ function Ticket({ booking, bookingId, onBack, onHome }) {
                 <p style={{ color: MUTED, fontSize: "12px", margin: "0 0 6px" }}>
                   BOOKING ID
                 </p>
+
                 <strong style={{ color: GOLD, fontSize: "17px" }}>
-                  {bookingId || "AUREVIX-DEMO"}
+                  {actualBookingId}
                 </strong>
               </div>
 
@@ -186,11 +212,14 @@ function Ticket({ booking, bookingId, onBack, onHome }) {
                 <p style={{ color: MUTED, fontSize: "12px", margin: "0 0 6px" }}>
                   BOOKING STATUS
                 </p>
+
                 <strong style={{ color: GOLD, fontSize: "15px" }}>
                   DEMO CONFIRMED
                 </strong>
               </div>
             </div>
+
+            {/* DETAILS */}
 
             <div
               style={{
@@ -229,6 +258,8 @@ function Ticket({ booking, bookingId, onBack, onHome }) {
               ))}
             </div>
 
+            {/* TOTAL AMOUNT */}
+
             <div
               style={{
                 display: "flex",
@@ -246,6 +277,8 @@ function Ticket({ booking, bookingId, onBack, onHome }) {
                 ₹{totalAmount}
               </strong>
             </div>
+
+            {/* REAL QR CODE - SAME PLACEHOLDER SIZE */}
 
             <div
               style={{
@@ -269,24 +302,19 @@ function Ticket({ booking, bookingId, onBack, onHome }) {
                   boxSizing: "border-box",
                 }}
               >
-                <div
+                <QRCodeCanvas
+                  value={qrData}
+                  size={105}
+                  level="H"
+                  includeMargin={false}
+                  bgColor="#F7F3E9"
+                  fgColor="#18233A"
                   style={{
-                    width: "100%",
-                    height: "100%",
-                    border: "2px dashed #18233A",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    textAlign: "center",
-                    color: "#18233A",
-                    fontSize: "12px",
-                    fontWeight: "bold",
+                    display: "block",
+                    maxWidth: "100%",
+                    height: "auto",
                   }}
-                >
-                  QR CODE
-                  <br />
-                  PLACEHOLDER
-                </div>
+                />
               </div>
 
               <p
@@ -297,11 +325,13 @@ function Ticket({ booking, bookingId, onBack, onHome }) {
                   margin: 0,
                 }}
               >
-                This is a demo ticket. The QR code and actual ticket
-                verification will be connected with the backend later.
+                Scan your QR code for booking identification.
               </p>
             </div>
+
           </div>
+
+          {/* FOOTER */}
 
           <div
             style={{
@@ -315,7 +345,10 @@ function Ticket({ booking, bookingId, onBack, onHome }) {
           >
             THANK YOU FOR BOOKING WITH AUREVIX
           </div>
+
         </div>
+
+        {/* HOME BUTTON */}
 
         <div
           style={{
@@ -342,6 +375,7 @@ function Ticket({ booking, bookingId, onBack, onHome }) {
             Back to Home
           </button>
         </div>
+
       </div>
     </div>
   );

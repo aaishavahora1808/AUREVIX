@@ -9,6 +9,7 @@ const MUTED = "#B9C2D7";
 
 const API_URL = "http://127.0.0.1:8000/api/theatres/";
 const SELECT_API_URL = "http://127.0.0.1:8000/api/select-theatre/";
+const REFRESH_API_URL = "http://127.0.0.1:8000/api/token/refresh/";
 
 const cities = [
   "Anand",
@@ -17,27 +18,105 @@ const cities = [
   "Surat",
 ];
 
+// AUTOMATIC JWT TOKEN REFRESH
+const authorizedFetch = async (url, options = {}) => {
+  let accessToken =
+    localStorage.getItem("aurevixAccessToken") ||
+    localStorage.getItem("aurevixAccess");
+
+  const refreshToken =
+    localStorage.getItem("aurevixRefreshToken") ||
+    localStorage.getItem("aurevixRefresh");
+
+  if (!accessToken) {
+    throw new Error("Please login first. Access token not found.");
+  }
+
+  const makeRequest = (token) => {
+    const headers = new Headers(options.headers || {});
+
+    headers.set("Authorization", `Bearer ${token}`);
+
+    return fetch(url, {
+      ...options,
+      headers,
+    });
+  };
+
+  // FIRST REQUEST
+  let response = await makeRequest(accessToken);
+
+  // ACCESS TOKEN EXPIRED
+  if (response.status === 401) {
+    if (!refreshToken) {
+      throw new Error("Session expired. Please login again.");
+    }
+
+    // REQUEST NEW ACCESS TOKEN
+    const refreshResponse = await fetch(REFRESH_API_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        refresh: refreshToken,
+      }),
+    });
+
+    let refreshData;
+
+    try {
+      refreshData = await refreshResponse.json();
+    } catch {
+      refreshData = {};
+    }
+
+    // REFRESH TOKEN ALSO INVALID OR EXPIRED
+    if (!refreshResponse.ok || !refreshData.access) {
+      localStorage.removeItem("aurevixAccessToken");
+      localStorage.removeItem("aurevixAccess");
+      localStorage.removeItem("aurevixRefreshToken");
+      localStorage.removeItem("aurevixRefresh");
+      localStorage.removeItem("aurevixUser");
+
+      throw new Error("Session expired. Please login again.");
+    }
+
+    // SAVE NEW ACCESS TOKEN
+    accessToken = refreshData.access;
+
+    localStorage.setItem("aurevixAccessToken", accessToken);
+    localStorage.setItem("aurevixAccess", accessToken);
+
+    // RETRY ORIGINAL REQUEST
+    response = await makeRequest(accessToken);
+  }
+
+  return response;
+};
+
 export default function Theater({
   selectedMovie,
   onBack,
   onSelectTheatre,
 }) {
   const [selectedCity, setSelectedCity] = useState("Anand");
-
   const [theatres, setTheatres] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-
   const [selectingId, setSelectingId] = useState(null);
   const [selectError, setSelectError] = useState("");
 
   const movieTitle =
-    selectedMovie?.title ||
-    selectedMovie?.name ||
-    selectedMovie?.movieName ||
-    "Selected Movie";
+    typeof selectedMovie === "string"
+      ? selectedMovie
+      : selectedMovie?.title ||
+        selectedMovie?.name ||
+        selectedMovie?.movieName ||
+        selectedMovie?.MovieName ||
+        "";
 
-  // FETCH THEATRES FROM DATABASE
+  // FETCH THEATRES
   useEffect(() => {
     const controller = new AbortController();
 
@@ -58,26 +137,24 @@ export default function Theater({
           }
         );
 
-        if (!response.ok) {
-          throw new Error("Unable to fetch theatres.");
-        }
-
         const data = await response.json();
 
-        if (data.success) {
-          setTheatres(data.theatres || []);
-        } else {
-          setError("Theatre data could not be loaded.");
+        if (!response.ok || !data.success) {
+          throw new Error(
+            data.message || "Unable to fetch theatres."
+          );
         }
+
+        setTheatres(data.theatres || []);
 
       } catch (err) {
         if (err.name !== "AbortError") {
           console.error("Theatre API Error:", err);
+
           setError(
-            "Unable to connect to server. Please try again."
+            err.message || "Unable to connect to server."
           );
         }
-
       } finally {
         if (!controller.signal.aborted) {
           setLoading(false);
@@ -87,18 +164,27 @@ export default function Theater({
 
     fetchTheatres();
 
-    return () => {
-      controller.abort();
-    };
-
+    return () => controller.abort();
   }, [selectedCity]);
 
   // SELECT THEATRE AND SAVE IN DATABASE
   const chooseTheatre = async (theatre) => {
-    const accessToken = localStorage.getItem("aurevixAccessToken");
+    const accessToken =
+      localStorage.getItem("aurevixAccessToken") ||
+      localStorage.getItem("aurevixAccess");
 
     if (!accessToken) {
-      setSelectError("Please login first to select a theatre.");
+      setSelectError("Please login first. Access token not found.");
+      console.error("JWT Access Token is missing.");
+      return;
+    }
+
+    if (!movieTitle) {
+      setSelectError(
+        "Movie information is missing. Please select a movie again."
+      );
+
+      console.error("Selected movie:", selectedMovie);
       return;
     }
 
@@ -106,31 +192,43 @@ export default function Theater({
     setSelectError("");
 
     try {
-      const response = await fetch(SELECT_API_URL, {
+      const requestBody = {
+        TheatreID: theatre.TheatreID,
+        MovieName: movieTitle,
+      };
+
+      console.log("Sending Theatre Selection:", requestBody);
+
+      // AUTOMATIC TOKEN REFRESH REQUEST
+      const response = await authorizedFetch(SELECT_API_URL, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${accessToken}`,
         },
-        body: JSON.stringify({
-          TheatreID: theatre.TheatreID,
-          MovieName: movieTitle,
-        }),
+        body: JSON.stringify(requestBody),
       });
 
       const data = await response.json();
 
+      console.log("Theatre API Status:", response.status);
+      console.log("Theatre API Response:", data);
+
       if (!response.ok || !data.success) {
         throw new Error(
-          data.message || "Unable to save theatre selection."
+          data.error ||
+          data.message ||
+          data.detail ||
+          "Unable to save theatre selection."
         );
       }
 
-      // MOVE TO NEXT PAGE AFTER SUCCESSFUL SAVE
+      console.log("Theatre selection saved successfully!");
+
       onSelectTheatre?.({
         id: theatre.TheatreID,
         TheatreID: theatre.TheatreID,
         name: theatre.TheatreName,
+        theatreName: theatre.TheatreName,
         city: theatre.City,
         address: theatre.Address,
         phone: theatre.Phone,
@@ -140,10 +238,10 @@ export default function Theater({
 
     } catch (err) {
       console.error("Theatre Selection Error:", err);
+
       setSelectError(
         err.message || "Something went wrong. Please try again."
       );
-
     } finally {
       setSelectingId(null);
     }
@@ -153,16 +251,10 @@ export default function Theater({
     <div style={styles.page}>
       <div style={styles.container}>
 
-        {/* AUREVIX LOGO AND BACK BUTTON */}
         <div style={styles.topBar}>
-          <h2 style={styles.logo}>
-            AUREVIX
-          </h2>
+          <h2 style={styles.logo}>AUREVIX</h2>
 
-          <button
-            onClick={onBack}
-            style={styles.backButton}
-          >
+          <button onClick={onBack} style={styles.backButton}>
             ← Back
           </button>
         </div>
@@ -179,12 +271,11 @@ export default function Theater({
           <p style={styles.subheading}>
             Select a cinema for{" "}
             <strong style={{ color: GOLD }}>
-              {movieTitle}
+              {movieTitle || "Selected Movie"}
             </strong>
           </p>
         </div>
 
-        {/* SELECT CITY */}
         <div style={styles.cityPanel}>
           <div style={styles.sectionLabel}>
             SELECT CITY
@@ -211,7 +302,6 @@ export default function Theater({
           </div>
         </div>
 
-        {/* THEATRE HEADER */}
         <div style={styles.sectionHeader}>
           <div>
             <div style={styles.sectionLabel}>
@@ -228,28 +318,24 @@ export default function Theater({
           </span>
         </div>
 
-        {/* LOADING */}
         {loading && (
           <p style={styles.message}>
             Loading theatres...
           </p>
         )}
 
-        {/* ERROR */}
         {!loading && error && (
           <p style={styles.error}>
             {error}
           </p>
         )}
 
-        {/* SELECTION ERROR */}
         {selectError && (
           <p style={styles.error}>
             {selectError}
           </p>
         )}
 
-        {/* THEATRE LIST */}
         {!loading && !error && (
           <>
             {theatres.length > 0 ? (

@@ -1,5 +1,5 @@
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 
 const GOLD = "#E8C879";
 const BG = "#10182B";
@@ -7,38 +7,187 @@ const CARD = "#18233A";
 const TEXT = "#F7F3E9";
 const MUTED = "#B9C2D7";
 
-const rows = ["A", "B", "C", "D", "E"];
+const API_URL = "http://127.0.0.1:8000/api";
+const REFRESH_API_URL = `${API_URL}/token/refresh/`;
 
-const bookedSeats = [
-  "A3", "A4", "B2", "B7",
-  "C4", "C5", "D1", "D8",
-  "E3", "E6"
-];
+// AUTOMATIC JWT TOKEN REFRESH
+const authorizedFetch = async (url, options = {}) => {
 
-const getSeatPrice = (row) => {
-  return ["A", "B", "C"].includes(row) ? 180 : 250;
+  let accessToken =
+    localStorage.getItem("aurevixAccessToken") ||
+    localStorage.getItem("aurevixAccess");
+
+  const refreshToken =
+    localStorage.getItem("aurevixRefreshToken") ||
+    localStorage.getItem("aurevixRefresh");
+
+  if (!accessToken) {
+    throw new Error("Access token not found. Please login again.");
+  }
+
+  const makeRequest = (token) => {
+    const headers = {
+      ...(options.headers || {}),
+      Authorization: `Bearer ${token}`
+    };
+
+    return fetch(url, {
+      ...options,
+      headers
+    });
+  };
+
+  let response = await makeRequest(accessToken);
+
+  // ACCESS TOKEN EXPIRED
+  if (response.status === 401) {
+
+    if (!refreshToken) {
+      throw new Error("Session expired. Please login again.");
+    }
+
+    try {
+
+      const refreshResponse = await fetch(REFRESH_API_URL, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          refresh: refreshToken
+        })
+      });
+
+      const refreshData = await refreshResponse.json();
+
+      if (!refreshResponse.ok || !refreshData.access) {
+        throw new Error("Token refresh failed.");
+      }
+
+      // SAVE NEW ACCESS TOKEN
+      accessToken = refreshData.access;
+
+      localStorage.setItem("aurevixAccessToken", accessToken);
+      localStorage.setItem("aurevixAccess", accessToken);
+
+      // RETRY ORIGINAL REQUEST
+      response = await makeRequest(accessToken);
+
+      if (response.status === 401) {
+        throw new Error("Session expired. Please login again.");
+      }
+
+    } catch (error) {
+
+      localStorage.removeItem("aurevixAccessToken");
+      localStorage.removeItem("aurevixAccess");
+      localStorage.removeItem("aurevixRefreshToken");
+      localStorage.removeItem("aurevixRefresh");
+      localStorage.removeItem("aurevixUser");
+
+      throw new Error(error.message || "Session expired. Please login again.");
+    }
+  }
+
+  return response;
 };
 
 function Seat({ selectedBooking, onBack, onContinue }) {
-  const [selectedSeats, setSelectedSeats] = useState(
-    selectedBooking?.seats || []
-  );
 
-  const toggleSeat = (seatId) => {
-    if (bookedSeats.includes(seatId)) return;
+  const [seats, setSeats] = useState([]);
+  const [selectedSeats, setSelectedSeats] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  // GET SHOW ID
+  const showId =
+    selectedBooking?.show?.ShowID ||
+    selectedBooking?.show?.id ||
+    selectedBooking?.ShowID ||
+    selectedBooking?.showId ||
+    selectedBooking?.show_id;
+
+  // FETCH SEATS FROM DJANGO
+  useEffect(() => {
+
+    if (!showId) {
+      setError("Show ID not found. Please select a show again.");
+      setLoading(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    let isActive = true;
+
+    const fetchSeats = async () => {
+
+      try {
+
+        setLoading(true);
+        setError("");
+
+        const response = await authorizedFetch(
+          `${API_URL}/seats/?show_id=${showId}`,
+          {
+            method: "GET",
+            signal: controller.signal
+          }
+        );
+
+        const result = await response.json();
+
+        if (!response.ok || !result.success) {
+          throw new Error(result.message || "Unable to fetch seats.");
+        }
+
+        if (isActive) {
+          setSeats(result.seats || []);
+        }
+
+      } catch (err) {
+
+        if (err.name !== "AbortError" && isActive) {
+          setError(err.message || "Server connection failed.");
+        }
+
+      } finally {
+
+        if (isActive) {
+          setLoading(false);
+        }
+      }
+    };
+
+    fetchSeats();
+
+    return () => {
+      isActive = false;
+      controller.abort();
+    };
+
+  }, [showId]);
+
+  // SELECT / UNSELECT SEATS
+  const toggleSeat = (seat) => {
+
+    if (seat.IsBooked) return;
 
     setSelectedSeats((previous) =>
-      previous.includes(seatId)
-        ? previous.filter((seat) => seat !== seatId)
-        : [...previous, seatId]
+      previous.some((item) => item.SeatID === seat.SeatID)
+        ? previous.filter((item) => item.SeatID !== seat.SeatID)
+        : [...previous, seat]
     );
   };
 
-  const totalAmount = selectedSeats.reduce((total, seat) => {
-    return total + getSeatPrice(seat[0]);
-  }, 0);
+  // TOTAL AMOUNT FROM DATABASE PRICES
+  const totalAmount = selectedSeats.reduce(
+    (total, seat) => total + Number(seat.Price),
+    0
+  );
 
+  // CONTINUE TO BOOKING
   const handleContinue = () => {
+
     if (selectedSeats.length === 0) {
       alert("Please select at least one seat.");
       return;
@@ -47,37 +196,60 @@ function Seat({ selectedBooking, onBack, onContinue }) {
     if (onContinue) {
       onContinue({
         ...selectedBooking,
-        seats: selectedSeats,
-        totalAmount: totalAmount
+
+        seats: selectedSeats.map((seat) => seat.SeatNumber),
+
+        seatIds: selectedSeats.map((seat) => seat.SeatID),
+
+        selectedSeats: selectedSeats,
+
+        totalAmount: totalAmount,
+
+        ShowID: showId
       });
     }
   };
 
-  const seatStyle = (seatId) => {
-    const isBooked = bookedSeats.includes(seatId);
-    const isSelected = selectedSeats.includes(seatId);
+  // SEAT DESIGN
+  const seatStyle = (seat) => {
+
+    const isSelected = selectedSeats.some(
+      (item) => item.SeatID === seat.SeatID
+    );
 
     return {
       width: "38px",
       height: "36px",
       borderRadius: "8px 8px 4px 4px",
+
       border: isSelected
         ? `2px solid ${GOLD}`
-        : isBooked
+        : seat.IsBooked
         ? "1px solid #626A78"
         : "1px solid #36B77A",
+
       background: isSelected
         ? GOLD
-        : isBooked
+        : seat.IsBooked
         ? "#555D6B"
         : "transparent",
-      color: isSelected ? BG : isBooked ? "#D0D3D8" : "#54D99A",
-      cursor: isBooked ? "not-allowed" : "pointer",
+
+      color: isSelected
+        ? BG
+        : seat.IsBooked
+        ? "#D0D3D8"
+        : "#54D99A",
+
+      cursor: seat.IsBooked ? "not-allowed" : "pointer",
+
       fontWeight: "bold",
       fontSize: "11px",
       transition: "0.2s"
     };
   };
+
+  // GROUP SEATS BY ROW LETTER
+  const seatRows = "ABCDEFGHIJ".split("");
 
   return (
     <div
@@ -89,10 +261,13 @@ function Seat({ selectedBooking, onBack, onContinue }) {
         fontFamily: "Arial, sans-serif"
       }}
     >
+
       <div style={{ maxWidth: "950px", margin: "auto" }}>
 
-        {/* AUREVIX LOGO AND BACK BUTTON */}
+        {/* TOP BAR */}
+
         <div style={styles.topBar}>
+
           <h2 style={styles.logo}>
             AUREVIX
           </h2>
@@ -103,6 +278,7 @@ function Seat({ selectedBooking, onBack, onContinue }) {
           >
             ← Back
           </button>
+
         </div>
 
         <h1
@@ -120,16 +296,10 @@ function Seat({ selectedBooking, onBack, onContinue }) {
           Choose your preferred seats for the movie
         </p>
 
-        <div
-          style={{
-            background: CARD,
-            borderRadius: "14px",
-            padding: "20px",
-            marginTop: "25px",
-            marginBottom: "25px",
-            lineHeight: "1.9"
-          }}
-        >
+        {/* BOOKING DETAILS */}
+
+        <div style={styles.detailsCard}>
+
           <h3 style={{ color: GOLD, marginTop: 0 }}>
             Booking Details
           </h3>
@@ -167,22 +337,15 @@ function Seat({ selectedBooking, onBack, onContinue }) {
             <strong>Show Time:</strong>{" "}
             {selectedBooking?.time || "—"}
           </div>
+
         </div>
 
-        <div
-          style={{
-            background: CARD,
-            borderRadius: "16px",
-            padding: "25px 12px",
-            overflowX: "auto"
-          }}
-        >
-          <div
-            style={{
-              textAlign: "center",
-              marginBottom: "35px"
-            }}
-          >
+        {/* SEAT LAYOUT */}
+
+        <div style={styles.seatCard}>
+
+          <div style={{ textAlign: "center", marginBottom: "35px" }}>
+
             <div
               style={{
                 width: "75%",
@@ -205,93 +368,127 @@ function Seat({ selectedBooking, onBack, onContinue }) {
             >
               SCREEN THIS SIDE
             </p>
+
           </div>
 
-          <div style={{ minWidth: "340px" }}>
-            {rows.map((row) => (
-              <div
-                key={row}
-                style={{
-                  display: "flex",
-                  justifyContent: "center",
-                  alignItems: "center",
-                  gap: "10px",
-                  marginBottom: "14px"
-                }}
-              >
-                <strong
-                  style={{
-                    width: "18px",
-                    color: GOLD
-                  }}
-                >
-                  {row}
-                </strong>
+          {loading ? (
 
-                <div
-                  style={{
-                    display: "flex",
-                    gap: "7px"
-                  }}
-                >
-                  {Array.from({ length: 8 }, (_, index) => {
-                    const seatId = `${row}${index + 1}`;
+            <p style={{ textAlign: "center", color: GOLD }}>
+              Loading seats from server...
+            </p>
 
-                    return (
-                      <button
-                        key={seatId}
-                        onClick={() => toggleSeat(seatId)}
-                        disabled={bookedSeats.includes(seatId)}
-                        style={seatStyle(seatId)}
-                        title={
-                          bookedSeats.includes(seatId)
-                            ? "Booked"
-                            : `Select ${seatId}`
-                        }
+          ) : error ? (
+
+            <p style={{ textAlign: "center", color: "#FF7777" }}>
+              {error}
+            </p>
+
+          ) : (
+
+            <div style={{ overflowX: "auto" }}>
+
+              <div style={{ minWidth: "460px" }}>
+
+                {seatRows.map((row) => {
+
+                  const rowSeats = seats.filter(
+                    (seat) => seat.SeatNumber.startsWith(row)
+                  );
+
+                  if (rowSeats.length === 0) return null;
+
+                  return (
+
+                    <div
+                      key={row}
+                      style={{
+                        display: "flex",
+                        justifyContent: "center",
+                        alignItems: "center",
+                        gap: "10px",
+                        marginBottom: "14px"
+                      }}
+                    >
+
+                      <strong
+                        style={{
+                          width: "18px",
+                          color: GOLD
+                        }}
                       >
-                        {index + 1}
-                      </button>
-                    );
-                  })}
-                </div>
+                        {row}
+                      </strong>
+
+                      <div
+                        style={{
+                          display: "flex",
+                          gap: "7px"
+                        }}
+                      >
+
+                        {rowSeats
+                          .sort((a, b) =>
+                            Number(a.SeatNumber.slice(1)) -
+                            Number(b.SeatNumber.slice(1))
+                          )
+                          .map((seat) => (
+
+                            <button
+                              key={seat.SeatID}
+                              onClick={() => toggleSeat(seat)}
+                              disabled={seat.IsBooked}
+                              style={seatStyle(seat)}
+                              title={
+                                seat.IsBooked
+                                  ? "Already Booked"
+                                  : `${seat.SeatNumber} - ₹${seat.Price}`
+                              }
+                            >
+                              {seat.SeatNumber.slice(1)}
+                            </button>
+
+                          ))}
+
+                      </div>
+
+                    </div>
+
+                  );
+                })}
+
               </div>
-            ))}
+
+            </div>
+
+          )}
+
+          {/* LEGEND */}
+
+          <div style={styles.legend}>
+
+            <div style={styles.legendItem}>
+              <span style={styles.availableBox} />
+              <span>Available</span>
+            </div>
+
+            <div style={styles.legendItem}>
+              <span style={styles.selectedBox} />
+              <span>Selected</span>
+            </div>
+
+            <div style={styles.legendItem}>
+              <span style={styles.bookedBox} />
+              <span>Booked</span>
+            </div>
+
           </div>
 
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "center",
-              gap: "20px",
-              flexWrap: "wrap",
-              marginTop: "35px"
-            }}
-          >
-            <div style={{ display: "flex", gap: "7px", alignItems: "center" }}>
-              <span style={{ width: 14, height: 14, background: "transparent", border: "1px solid #36B77A", borderRadius: 4 }} />
-              <span style={{ color: MUTED, fontSize: 12 }}>Available</span>
-            </div>
-
-            <div style={{ display: "flex", gap: "7px", alignItems: "center" }}>
-              <span style={{ width: 14, height: 14, background: GOLD, borderRadius: 4 }} />
-              <span style={{ color: MUTED, fontSize: 12 }}>Selected</span>
-            </div>
-
-            <div style={{ display: "flex", gap: "7px", alignItems: "center" }}>
-              <span style={{ width: 14, height: 14, background: "#555D6B", borderRadius: 4 }} />
-              <span style={{ color: MUTED, fontSize: 12 }}>Booked</span>
-            </div>
-          </div>
         </div>
 
-        <div
-          style={{
-            background: CARD,
-            borderRadius: "14px",
-            padding: "22px",
-            marginTop: "25px"
-          }}
-        >
+        {/* SEAT SUMMARY */}
+
+        <div style={styles.summaryCard}>
+
           <h3 style={{ color: GOLD, marginTop: 0 }}>
             Seat Summary
           </h3>
@@ -300,7 +497,7 @@ function Seat({ selectedBooking, onBack, onContinue }) {
             Selected Seats:{" "}
             <strong style={{ color: TEXT }}>
               {selectedSeats.length > 0
-                ? selectedSeats.join(", ")
+                ? selectedSeats.map((seat) => seat.SeatNumber).join(", ")
                 : "No seats selected"}
             </strong>
           </p>
@@ -315,16 +512,13 @@ function Seat({ selectedBooking, onBack, onContinue }) {
           <p style={{ color: MUTED }}>
             Total Amount:{" "}
             <strong style={{ color: GOLD, fontSize: "23px" }}>
-              ₹{totalAmount}
+              ₹{totalAmount.toFixed(2)}
             </strong>
-          </p>
-
-          <p style={{ color: MUTED, fontSize: "12px" }}>
-            Rows A-C: ₹180 per seat | Rows D-E: ₹250 per seat
           </p>
 
           <button
             onClick={handleContinue}
+            disabled={loading || !!error}
             style={{
               width: "100%",
               padding: "15px",
@@ -334,20 +528,24 @@ function Seat({ selectedBooking, onBack, onContinue }) {
               borderRadius: "9px",
               fontWeight: "bold",
               fontSize: "16px",
-              cursor: "pointer",
-              marginTop: "10px"
+              cursor: loading || error ? "not-allowed" : "pointer",
+              marginTop: "10px",
+              opacity: loading || error ? 0.5 : 1
             }}
           >
             Continue
           </button>
+
         </div>
 
       </div>
+
     </div>
   );
 }
 
 const styles = {
+
   topBar: {
     display: "flex",
     justifyContent: "space-between",
@@ -374,7 +572,69 @@ const styles = {
     padding: "10px 20px",
     borderRadius: "8px",
     cursor: "pointer"
+  },
+
+  detailsCard: {
+    background: CARD,
+    borderRadius: "14px",
+    padding: "20px",
+    marginTop: "25px",
+    marginBottom: "25px",
+    lineHeight: "1.9"
+  },
+
+  seatCard: {
+    background: CARD,
+    borderRadius: "16px",
+    padding: "25px 12px",
+    overflowX: "auto"
+  },
+
+  legend: {
+    display: "flex",
+    justifyContent: "center",
+    gap: "20px",
+    flexWrap: "wrap",
+    marginTop: "35px",
+    color: MUTED,
+    fontSize: "12px"
+  },
+
+  legendItem: {
+    display: "flex",
+    gap: "7px",
+    alignItems: "center"
+  },
+
+  availableBox: {
+    width: 14,
+    height: 14,
+    background: "transparent",
+    border: "1px solid #36B77A",
+    borderRadius: 4
+  },
+
+  selectedBox: {
+    width: 14,
+    height: 14,
+    background: GOLD,
+    borderRadius: 4
+  },
+
+  bookedBox: {
+    width: 14,
+    height: 14,
+    background: "#555D6B",
+    borderRadius: 4
+  },
+
+  summaryCard: {
+    background: CARD,
+    borderRadius: "14px",
+    padding: "22px",
+    marginTop: "25px"
   }
+
 };
 
 export default Seat;

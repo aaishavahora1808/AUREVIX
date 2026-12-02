@@ -1,5 +1,5 @@
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useState } from "react";
 
 const GOLD = "#E8C879";
 const BG = "#10182B";
@@ -7,118 +7,92 @@ const CARD = "#18233A";
 const TEXT = "#F7F3E9";
 const MUTED = "#B9C2D7";
 
-const schedules = {
-  "Shaan Cinema": [
-    "10:00 AM",
-    "01:30 PM",
-    "04:45 PM",
-    "08:15 PM",
-  ],
+const API_URL = "http://127.0.0.1:8000/api/shows/";
+const REFRESH_API_URL = "http://127.0.0.1:8000/api/token/refresh/";
 
-  "INOX": [
-    "09:45 AM",
-    "12:50 PM",
-    "04:10 PM",
-    "07:40 PM",
-  ],
+// AUTOMATIC JWT TOKEN REFRESH
+const authorizedFetch = async (url, options = {}) => {
+  let accessToken =
+    localStorage.getItem("aurevixAccessToken") ||
+    localStorage.getItem("aurevixAccess");
 
-  "R & S Cinemas": [
-    "10:30 AM",
-    "02:00 PM",
-    "05:30 PM",
-    "09:00 PM",
-  ],
+  const refreshToken =
+    localStorage.getItem("aurevixRefreshToken") ||
+    localStorage.getItem("aurevixRefresh");
 
-  "Diya Cinema": [
-    "11:00 AM",
-    "02:15 PM",
-    "06:00 PM",
-    "09:15 PM",
-  ],
+  if (!accessToken) {
+    throw new Error("Please login first. Access token not found.");
+  }
 
-  "Connplex Cinema": [
-    "09:30 AM",
-    "12:45 PM",
-    "04:00 PM",
-    "07:30 PM",
-  ],
+  const makeRequest = (token) => {
+    const headers = new Headers(options.headers || {});
+    headers.set("Authorization", `Bearer ${token}`);
 
-  "Cineprime Cinema": [
-    "10:15 AM",
-    "01:15 PM",
-    "04:30 PM",
-    "08:00 PM",
-  ],
+    return fetch(url, {
+      ...options,
+      headers,
+    });
+  };
 
-  "Cinepolis - Inorbit Mall": [
-    "09:50 AM",
-    "01:00 PM",
-    "04:20 PM",
-    "07:50 PM",
-  ],
+  // FIRST API REQUEST
+  let response = await makeRequest(accessToken);
 
-  "INOX - Reliance": [
-    "10:20 AM",
-    "01:40 PM",
-    "05:00 PM",
-    "08:30 PM",
-  ],
+  // IF ACCESS TOKEN EXPIRED
+  if (response.status === 401) {
+    if (!refreshToken) {
+      throw new Error("Session expired. Please login again.");
+    }
 
-  "PVR Acropolis": [
-    "09:40 AM",
-    "12:55 PM",
-    "04:15 PM",
-    "07:45 PM",
-  ],
+    // GET NEW ACCESS TOKEN
+    const refreshResponse = await fetch(REFRESH_API_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        refresh: refreshToken,
+      }),
+      signal: options.signal,
+    });
 
-  "PVR Palladium Mall": [
-    "10:00 AM",
-    "01:20 PM",
-    "04:40 PM",
-    "08:10 PM",
-  ],
+    let refreshData;
 
-  "Cinepolis - Nexus Ahmedabad One": [
-    "09:30 AM",
-    "12:40 PM",
-    "04:05 PM",
-    "07:35 PM",
-  ],
+    try {
+      refreshData = await refreshResponse.json();
+    } catch {
+      refreshData = {};
+    }
 
-  "Rajhans Cinemas - The CBD Mall": [
-    "10:15 AM",
-    "01:30 PM",
-    "04:50 PM",
-    "08:20 PM",
-  ],
+    // REFRESH TOKEN INVALID OR EXPIRED
+    if (!refreshResponse.ok || !refreshData.access) {
+      localStorage.removeItem("aurevixAccessToken");
+      localStorage.removeItem("aurevixAccess");
+      localStorage.removeItem("aurevixRefreshToken");
+      localStorage.removeItem("aurevixRefresh");
+      localStorage.removeItem("aurevixUser");
 
-  "INOX - Himalaya Mall": [
-    "09:45 AM",
-    "01:05 PM",
-    "04:25 PM",
-    "07:55 PM",
-  ],
+      throw new Error("Session expired. Please login again.");
+    }
 
-  "Miraj Cinemas - City Pulse": [
-    "10:30 AM",
-    "01:45 PM",
-    "05:10 PM",
-    "08:40 PM",
-  ],
+    // SAVE NEW ACCESS TOKEN
+    accessToken = refreshData.access;
 
-  "City Gold - Ashram Road": [
-    "10:00 AM",
-    "01:10 PM",
-    "04:30 PM",
-    "08:00 PM",
-  ],
+    localStorage.setItem("aurevixAccessToken", accessToken);
+    localStorage.setItem("aurevixAccess", accessToken);
 
-  "Rajhans Cinemas": [
-    "09:50 AM",
-    "01:00 PM",
-    "04:30 PM",
-    "08:00 PM",
-  ],
+    // RETRY ORIGINAL REQUEST
+    response = await makeRequest(accessToken);
+  }
+
+  return response;
+};
+
+const getLocalDate = (date = new Date()) => {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+
+  return `${year}-${month}-${day}`;
 };
 
 const formatDate = (date) =>
@@ -129,6 +103,18 @@ const formatDate = (date) =>
     year: "numeric",
   });
 
+const formatTime = (time) => {
+  if (!time) return "";
+
+  const [hours, minutes] = time.split(":");
+  const hour = Number(hours);
+
+  const period = hour >= 12 ? "PM" : "AM";
+  const displayHour = hour % 12 || 12;
+
+  return `${String(displayHour).padStart(2, "0")}:${minutes} ${period}`;
+};
+
 export default function Show({
   selectedMovie,
   selectedTheatre,
@@ -136,41 +122,140 @@ export default function Show({
   onContinue,
 }) {
   const today = new Date();
+  const todayString = getLocalDate(today);
 
-  const [selectedDate, setSelectedDate] = useState(
-    today.toISOString().slice(0, 10)
-  );
+  const lastDate = new Date(today);
+  lastDate.setDate(lastDate.getDate() + 6);
+  const maxDate = getLocalDate(lastDate);
 
+  const [selectedDate, setSelectedDate] = useState(todayString);
   const [selectedTime, setSelectedTime] = useState("");
+  const [selectedShow, setSelectedShow] = useState(null);
+
+  const [shows, setShows] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
 
   const movieTitle =
-    selectedMovie?.title ||
-    selectedMovie?.name ||
-    selectedMovie?.movieName ||
-    "Selected Movie";
+    typeof selectedMovie === "string"
+      ? selectedMovie
+      : selectedMovie?.title ||
+        selectedMovie?.name ||
+        selectedMovie?.movieName ||
+        selectedMovie?.MovieName ||
+        "Selected Movie";
 
   const theatreName =
     selectedTheatre?.name ||
     selectedTheatre?.theatreName ||
+    selectedTheatre?.TheatreName ||
     "Selected Theatre";
 
-  const times = useMemo(
-    () =>
-      schedules[theatreName] || [
-        "10:00 AM",
-        "01:30 PM",
-        "04:45 PM",
-        "08:15 PM",
-      ],
-    [theatreName]
-  );
+  const theatreId =
+    selectedTheatre?.TheatreID ??
+    selectedTheatre?.theatreId ??
+    selectedTheatre?.id;
+
+  const city =
+    selectedTheatre?.city ||
+    selectedTheatre?.City ||
+    "";
 
   const dateObject = new Date(
     `${selectedDate}T00:00:00`
   );
 
+  // FETCH SHOWS FROM DJANGO API
+  useEffect(() => {
+    const controller = new AbortController();
+    let isActive = true;
+
+    const fetchShows = async () => {
+      if (!theatreId || !movieTitle || !selectedDate) {
+        setShows([]);
+        setError("Movie or theatre information is missing.");
+        return;
+      }
+
+      setLoading(true);
+      setError("");
+      setShows([]);
+      setSelectedTime("");
+      setSelectedShow(null);
+
+      try {
+        const params = new URLSearchParams({
+          theatre_id: String(theatreId),
+          movie_name: movieTitle,
+          date: selectedDate,
+        });
+
+        const response = await authorizedFetch(
+          `${API_URL}?${params.toString()}`,
+          {
+            method: "GET",
+            signal: controller.signal,
+          }
+        );
+
+        let result;
+
+        try {
+          result = await response.json();
+        } catch {
+          result = {};
+        }
+
+        if (!response.ok || !result.success) {
+          throw new Error(
+            result.message ||
+            result.detail ||
+            "Unable to load show timings."
+          );
+        }
+
+        if (isActive) {
+          setShows(result.shows || []);
+
+          if (!result.shows || result.shows.length === 0) {
+            setError("No shows available for this date.");
+          }
+        }
+
+      } catch (err) {
+        if (isActive && err.name !== "AbortError") {
+          console.error("Shows API Error:", err);
+
+          setShows([]);
+          setError(
+            err.message || "Unable to connect to the server."
+          );
+        }
+
+      } finally {
+        if (isActive) {
+          setLoading(false);
+        }
+      }
+    };
+
+    fetchShows();
+
+    return () => {
+      isActive = false;
+      controller.abort();
+    };
+  }, [theatreId, movieTitle, selectedDate]);
+
+  // SELECT SHOW
+  const handleSelectShow = (show) => {
+    setSelectedShow(show);
+    setSelectedTime(show.ShowTime);
+  };
+
+  // CONTINUE BOOKING
   const continueBooking = () => {
-    if (!selectedTime) {
+    if (!selectedShow) {
       alert("Please select a show time first.");
       return;
     }
@@ -178,9 +263,15 @@ export default function Show({
     const booking = {
       movie: selectedMovie,
       theatre: selectedTheatre,
+
       date: selectedDate,
       day: formatDate(dateObject),
+
       time: selectedTime,
+      showId: selectedShow.ShowID,
+      screenId: selectedShow.ScreenID,
+      screenName: selectedShow.ScreenName,
+      ticketPrice: selectedShow.TicketPrice,
     };
 
     if (onContinue) {
@@ -210,6 +301,7 @@ export default function Show({
           </button>
         </div>
 
+        {/* HEADER */}
         <header style={styles.header}>
           <div style={styles.eyebrow}>
             AUREVIX • SHOW SELECTION
@@ -224,6 +316,7 @@ export default function Show({
           </p>
         </header>
 
+        {/* MOVIE PANEL */}
         <section style={styles.moviePanel}>
           <div style={styles.movieIcon}>
             ▶
@@ -240,13 +333,12 @@ export default function Show({
 
             <p style={styles.theatreText}>
               {theatreName}
-              {selectedTheatre?.city
-                ? ` • ${selectedTheatre.city}`
-                : ""}
+              {city ? ` • ${city}` : ""}
             </p>
           </div>
         </section>
 
+        {/* DATE SELECTION */}
         <section style={styles.section}>
           <div style={styles.sectionTitle}>
             01 / SELECT DATE
@@ -254,11 +346,13 @@ export default function Show({
 
           <input
             type="date"
-            min={today.toISOString().slice(0, 10)}
+            min={todayString}
+            max={maxDate}
             value={selectedDate}
             onChange={(event) => {
               setSelectedDate(event.target.value);
               setSelectedTime("");
+              setSelectedShow(null);
             }}
             style={styles.dateInput}
           />
@@ -268,34 +362,60 @@ export default function Show({
           </div>
         </section>
 
+        {/* SHOW TIME SELECTION */}
         <section style={styles.section}>
           <div style={styles.sectionTitle}>
             02 / SELECT SHOW TIME
           </div>
 
           <p style={styles.helper}>
-            Available show timings for {theatreName}
+            Available shows for {theatreName}
           </p>
 
-          <div style={styles.timeGrid}>
-            {times.map((time) => (
-              <button
-                key={time}
-                onClick={() => setSelectedTime(time)}
-                style={{
-                  ...styles.timeButton,
-                  ...(selectedTime === time
-                    ? styles.timeButtonActive
-                    : {}),
-                }}
-              >
-                {time}
-              </button>
-            ))}
-          </div>
+          {loading && (
+            <p style={styles.statusText}>
+              Loading show timings...
+            </p>
+          )}
+
+          {!loading && error && (
+            <p style={styles.errorText}>
+              {error}
+            </p>
+          )}
+
+          {!loading && shows.length > 0 && (
+            <div style={styles.timeGrid}>
+              {shows.map((show) => (
+                <button
+                  key={show.ShowID}
+                  onClick={() => handleSelectShow(show)}
+                  style={{
+                    ...styles.timeButton,
+                    ...(selectedShow?.ShowID === show.ShowID
+                      ? styles.timeButtonActive
+                      : {}),
+                  }}
+                >
+                  <span>
+                    {formatTime(show.ShowTime)}
+                  </span>
+
+                  <span style={styles.screenText}>
+                    {show.ScreenName}
+                  </span>
+
+                  <span style={styles.priceText}>
+                    ₹{show.TicketPrice}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
         </section>
 
-        {selectedTime && (
+        {/* SELECTED SHOW SUMMARY */}
+        {selectedShow && (
           <div style={styles.selectedSummary}>
             <div>
               <div style={styles.smallLabel}>
@@ -303,28 +423,28 @@ export default function Show({
               </div>
 
               <strong>
-                {selectedDate} • {selectedTime}
+                {selectedDate} • {formatTime(selectedTime)}
               </strong>
+
+              <p style={styles.summaryDetail}>
+                {selectedShow.ScreenName} • ₹{selectedShow.TicketPrice}
+              </p>
             </div>
 
-            <span
-              style={{
-                color: GOLD,
-                fontSize: 22,
-              }}
-            >
+            <span style={styles.checkMark}>
               ✓
             </span>
           </div>
         )}
 
+        {/* CONTINUE BUTTON */}
         <button
           onClick={continueBooking}
-          disabled={!selectedTime}
+          disabled={!selectedShow}
           style={{
             ...styles.continueButton,
-            opacity: selectedTime ? 1 : 0.5,
-            cursor: selectedTime
+            opacity: selectedShow ? 1 : 0.5,
+            cursor: selectedShow
               ? "pointer"
               : "not-allowed",
           }}
@@ -336,8 +456,7 @@ export default function Show({
         </button>
 
         <p style={styles.demoNote}>
-          Note: These are sample show timings for the website
-          demo, not live theatre schedules.
+          Show timings and ticket prices are fetched from the AUREVIX database.
         </p>
 
       </div>
@@ -360,7 +479,6 @@ const styles = {
     margin: "0 auto",
   },
 
-  // AUREVIX TOP NAVIGATION
   topBar: {
     display: "flex",
     justifyContent: "space-between",
@@ -502,6 +620,10 @@ const styles = {
   },
 
   timeButton: {
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    gap: 7,
     background: BG,
     color: TEXT,
     border: "1px solid #46516A",
@@ -518,6 +640,30 @@ const styles = {
     boxShadow: "0 0 0 2px rgba(232,200,121,0.18)",
   },
 
+  screenText: {
+    fontSize: 11,
+    fontWeight: 400,
+  },
+
+  priceText: {
+    fontSize: 12,
+    fontWeight: 700,
+  },
+
+  statusText: {
+    color: GOLD,
+    fontSize: 14,
+    textAlign: "center",
+    padding: 15,
+  },
+
+  errorText: {
+    color: "#FF9999",
+    fontSize: 14,
+    textAlign: "center",
+    padding: 15,
+  },
+
   selectedSummary: {
     display: "flex",
     justifyContent: "space-between",
@@ -527,6 +673,17 @@ const styles = {
     borderRadius: 12,
     padding: 17,
     margin: "22px 0",
+  },
+
+  summaryDetail: {
+    color: MUTED,
+    fontSize: 12,
+    margin: "7px 0 0",
+  },
+
+  checkMark: {
+    color: GOLD,
+    fontSize: 22,
   },
 
   continueButton: {

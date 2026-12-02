@@ -1,25 +1,37 @@
 
 from django.urls import path
 from . import views
+from rest_framework_simplejwt.views import TokenRefreshView
 
 urlpatterns = [
 
-    # HOME API
+    # HOME
     path('', views.home, name='home'),
 
-    # REGISTER API
+    # AUTHENTICATION
     path('register/', views.register, name='register'),
-
-    # LOGIN API
     path('login/', views.login, name='login'),
-
-    # PROTECTED PROFILE API
     path('profile/', views.profile, name='profile'),
 
-    # THEATRES API
-    path('theatres/', views.theatres, name='theatres'),
+    # JWT TOKEN REFRESH
+    path('token/refresh/', TokenRefreshView.as_view(), name='token_refresh'),
 
-    # THEATRE SELECTION API
+    # THEATRES
+    path('theatres/', views.theatres, name='theatres'),
     path('select-theatre/', views.select_theatre, name='select_theatre'),
+
+    # SHOWS
+    path('shows/', views.shows, name='shows'),
+
+    # SEATS
+    path('seats/', views.seats, name='seats'),
+
+    # BOOKING
+    path('create-booking/', views.create_booking, name='create_booking'),
+
+    # PAYMENT
+    path('create-payment/', views.create_payment, name='create_payment'),
+    path('verify-payment/', views.verify_payment, name='verify_payment'),
+    path('payment-status/', views.payment_status, name='payment_status'),
 
 ]
