@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from "react";
+
+import React, { useEffect, useState } from "react";
 
 const GOLD = "#E8C879";
 const BG = "#10182B";
@@ -6,49 +7,29 @@ const CARD = "#18233A";
 const TEXT = "#F7F3E9";
 const MUTED = "#B9C2D7";
 
-const theatreData = {
-  Anand: [
-    "Shaan Cinema",
-    "INOX",
-    "R & S Cinemas",
-    "Diya Cinema",
-  ],
+const API_URL = "http://127.0.0.1:8000/api/theatres/";
+const SELECT_API_URL = "http://127.0.0.1:8000/api/select-theatre/";
 
-  Vadodara: [
-    "Connplex Cinema",
-    "Cineprime Cinema",
-    "Cinepolis - Inorbit Mall",
-    "INOX - Reliance",
-  ],
-
-  Ahmedabad: [
-    "PVR Acropolis",
-    "PVR Palladium Mall",
-    "Cinepolis - Nexus Ahmedabad One",
-    "Rajhans Cinemas - The CBD Mall",
-    "INOX - Himalaya Mall",
-    "Miraj Cinemas - City Pulse",
-    "City Gold - Ashram Road",
-  ],
-
-  Surat: [
-    "Rajhans Cinemas",
-  ],
-};
+const cities = [
+  "Anand",
+  "Vadodara",
+  "Ahmedabad",
+  "Surat",
+];
 
 export default function Theater({
   selectedMovie,
   onBack,
   onSelectTheatre,
 }) {
-  const cities = Object.keys(theatreData);
-
   const [selectedCity, setSelectedCity] = useState("Anand");
 
-  const theatres = useMemo(
-    () => theatreData[selectedCity] || [],
-    [selectedCity]
-  );
+  const [theatres, setTheatres] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  const [selectingId, setSelectingId] = useState(null);
+  const [selectError, setSelectError] = useState("");
 
   const movieTitle =
     selectedMovie?.title ||
@@ -56,17 +37,116 @@ export default function Theater({
     selectedMovie?.movieName ||
     "Selected Movie";
 
-  const chooseTheatre = (name) => {
-    // Theatre page only selects a theatre.
-    // Show timings are on the next page.
+  // FETCH THEATRES FROM DATABASE
+  useEffect(() => {
+    const controller = new AbortController();
 
-    onSelectTheatre?.({
-      name,
-      city: selectedCity,
-      id: `${selectedCity}-${name}`
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, "-"),
-    });
+    const fetchTheatres = async () => {
+      setLoading(true);
+      setError("");
+      setTheatres([]);
+
+      try {
+        const response = await fetch(
+          `${API_URL}?city=${encodeURIComponent(selectedCity)}`,
+          {
+            method: "GET",
+            headers: {
+              "Content-Type": "application/json",
+            },
+            signal: controller.signal,
+          }
+        );
+
+        if (!response.ok) {
+          throw new Error("Unable to fetch theatres.");
+        }
+
+        const data = await response.json();
+
+        if (data.success) {
+          setTheatres(data.theatres || []);
+        } else {
+          setError("Theatre data could not be loaded.");
+        }
+
+      } catch (err) {
+        if (err.name !== "AbortError") {
+          console.error("Theatre API Error:", err);
+          setError(
+            "Unable to connect to server. Please try again."
+          );
+        }
+
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
+      }
+    };
+
+    fetchTheatres();
+
+    return () => {
+      controller.abort();
+    };
+
+  }, [selectedCity]);
+
+  // SELECT THEATRE AND SAVE IN DATABASE
+  const chooseTheatre = async (theatre) => {
+    const accessToken = localStorage.getItem("aurevixAccessToken");
+
+    if (!accessToken) {
+      setSelectError("Please login first to select a theatre.");
+      return;
+    }
+
+    setSelectingId(theatre.TheatreID);
+    setSelectError("");
+
+    try {
+      const response = await fetch(SELECT_API_URL, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify({
+          TheatreID: theatre.TheatreID,
+          MovieName: movieTitle,
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok || !data.success) {
+        throw new Error(
+          data.message || "Unable to save theatre selection."
+        );
+      }
+
+      // MOVE TO NEXT PAGE AFTER SUCCESSFUL SAVE
+      onSelectTheatre?.({
+        id: theatre.TheatreID,
+        TheatreID: theatre.TheatreID,
+        name: theatre.TheatreName,
+        city: theatre.City,
+        address: theatre.Address,
+        phone: theatre.Phone,
+        movieName: movieTitle,
+        selectionId: data.selection?.SelectionID,
+      });
+
+    } catch (err) {
+      console.error("Theatre Selection Error:", err);
+      setSelectError(
+        err.message || "Something went wrong. Please try again."
+      );
+
+    } finally {
+      setSelectingId(null);
+    }
   };
 
   return (
@@ -104,6 +184,7 @@ export default function Theater({
           </p>
         </div>
 
+        {/* SELECT CITY */}
         <div style={styles.cityPanel}>
           <div style={styles.sectionLabel}>
             SELECT CITY
@@ -113,7 +194,10 @@ export default function Theater({
             {cities.map((city) => (
               <button
                 key={city}
-                onClick={() => setSelectedCity(city)}
+                onClick={() => {
+                  setSelectedCity(city);
+                  setSelectError("");
+                }}
                 style={{
                   ...styles.cityButton,
                   ...(selectedCity === city
@@ -127,6 +211,7 @@ export default function Theater({
           </div>
         </div>
 
+        {/* THEATRE HEADER */}
         <div style={styles.sectionHeader}>
           <div>
             <div style={styles.sectionLabel}>
@@ -143,38 +228,87 @@ export default function Theater({
           </span>
         </div>
 
-        <div style={styles.theatreGrid}>
-          {theatres.map((name) => (
-            <div
-              key={name}
-              style={styles.theatreCard}
-            >
-              <div style={styles.cinemaIcon}>
-                ▣
+        {/* LOADING */}
+        {loading && (
+          <p style={styles.message}>
+            Loading theatres...
+          </p>
+        )}
+
+        {/* ERROR */}
+        {!loading && error && (
+          <p style={styles.error}>
+            {error}
+          </p>
+        )}
+
+        {/* SELECTION ERROR */}
+        {selectError && (
+          <p style={styles.error}>
+            {selectError}
+          </p>
+        )}
+
+        {/* THEATRE LIST */}
+        {!loading && !error && (
+          <>
+            {theatres.length > 0 ? (
+              <div style={styles.theatreGrid}>
+                {theatres.map((theatre) => (
+                  <div
+                    key={theatre.TheatreID}
+                    style={styles.theatreCard}
+                  >
+                    <div style={styles.cinemaIcon}>
+                      ▣
+                    </div>
+
+                    <div style={{ flex: 1 }}>
+                      <h3 style={styles.theatreName}>
+                        {theatre.TheatreName}
+                      </h3>
+
+                      <p style={styles.theatreCity}>
+                        {theatre.City}
+                      </p>
+                    </div>
+
+                    <button
+                      onClick={() => chooseTheatre(theatre)}
+                      disabled={selectingId !== null}
+                      style={{
+                        ...styles.selectButton,
+                        opacity:
+                          selectingId !== null &&
+                          selectingId !== theatre.TheatreID
+                            ? 0.6
+                            : 1,
+                        cursor:
+                          selectingId !== null
+                            ? "not-allowed"
+                            : "pointer",
+                      }}
+                    >
+                      {selectingId === theatre.TheatreID
+                        ? "Saving..."
+                        : "Select Theatre"}
+
+                      {selectingId !== theatre.TheatreID && (
+                        <span style={{ marginLeft: 7 }}>
+                          →
+                        </span>
+                      )}
+                    </button>
+                  </div>
+                ))}
               </div>
-
-              <div style={{ flex: 1 }}>
-                <h3 style={styles.theatreName}>
-                  {name}
-                </h3>
-
-                <p style={styles.theatreCity}>
-                  {selectedCity}
-                </p>
-              </div>
-
-              <button
-                onClick={() => chooseTheatre(name)}
-                style={styles.selectButton}
-              >
-                Select Theatre
-                <span style={{ marginLeft: 7 }}>
-                  →
-                </span>
-              </button>
-            </div>
-          ))}
-        </div>
+            ) : (
+              <p style={styles.message}>
+                No theatres available in {selectedCity}.
+              </p>
+            )}
+          </>
+        )}
 
         <p style={styles.note}>
           Show dates and timings will appear on the
@@ -201,7 +335,6 @@ const styles = {
     margin: "0 auto",
   },
 
-  // AUREVIX TOP NAVIGATION
   topBar: {
     display: "flex",
     justifyContent: "space-between",
@@ -362,6 +495,18 @@ const styles = {
     padding: "12px 14px",
     fontWeight: 700,
     cursor: "pointer",
+  },
+
+  message: {
+    color: MUTED,
+    textAlign: "center",
+    padding: 25,
+  },
+
+  error: {
+    color: "#FF8B8B",
+    textAlign: "center",
+    padding: 20,
   },
 
   note: {

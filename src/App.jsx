@@ -1,5 +1,5 @@
 
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 
 import Home from "./components/home";
 import Details from "./components/details";
@@ -24,12 +24,15 @@ function App() {
   const [bookingId, setBookingId] = useState("");
 
   const [currentPage, setCurrentPage] = useState("home");
+  const [pendingPage, setPendingPage] = useState(null);
 
-  // Restore Logged-In User from Local Storage
+  // Restore Logged-In User
   const [authUser, setAuthUser] = useState(() => {
     try {
       const savedUser = localStorage.getItem("aurevixUser");
-      return savedUser ? JSON.parse(savedUser) : null;
+      const token = localStorage.getItem("aurevixAccessToken");
+
+      return savedUser && token ? JSON.parse(savedUser) : null;
     } catch (error) {
       console.error("Could not restore login:", error);
       localStorage.removeItem("aurevixUser");
@@ -37,7 +40,12 @@ function App() {
     }
   });
 
-  // Save User after Successful Login or Registration
+  // JWT Authentication Check
+  const isAuthenticated = Boolean(
+    authUser && localStorage.getItem("aurevixAccessToken")
+  );
+
+  // Login Success
   const handleAuthSuccess = (user) => {
     if (!user) return;
 
@@ -48,38 +56,47 @@ function App() {
     } catch (error) {
       console.error("Could not save login:", error);
     }
+
+    // Continue pending booking after login
+    if (pendingPage) {
+      setCurrentPage(pendingPage);
+      setPendingPage(null);
+    }
   };
 
-  // Logout only when User clicks Logout
+  // Logout
   const handleLogout = () => {
     setAuthUser(null);
+
+    localStorage.removeItem("aurevixAccessToken");
+    localStorage.removeItem("aurevixRefreshToken");
     localStorage.removeItem("aurevixUser");
+
+    setPendingPage(null);
     setCurrentPage("home");
+
+    setSelectedItem(null);
+    setSelectedTheatre(null);
+    setSelectedShow(null);
+    setPendingPayment(null);
+    setConfirmedBooking(null);
+    setBookingId("");
   };
 
-  // React to Backend and SQL Server Connection
-  useEffect(() => {
-    const testBackendConnection = async () => {
-      try {
-        const response = await fetch(
-          "http://localhost:5000/api/test-db"
-        );
+  // Protected Page Check
+  const requireLogin = (page) => {
+    if (!isAuthenticated) {
+      setPendingPage(page);
+      setCurrentPage("home");
 
-        const data = await response.json();
+      alert("Please login first to continue.");
 
-        if (response.ok && data.success) {
-          console.log("AUREVIX Backend Connected Successfully!");
-          console.log("SQL Server Database:", data.database);
-        } else {
-          console.error("Backend Database Connection Failed:", data);
-        }
-      } catch (error) {
-        console.error("AUREVIX Backend Connection Error:", error.message);
-      }
-    };
+      return false;
+    }
 
-    testBackendConnection();
-  }, []);
+    setCurrentPage(page);
+    return true;
+  };
 
   // Select Movie
   const handleSelectMovie = (item) => {
@@ -89,44 +106,84 @@ function App() {
     setPendingPayment(null);
     setConfirmedBooking(null);
     setBookingId("");
+    setPendingPage(null);
     setCurrentPage("details");
   };
 
-  // Book Now
+  // Book Now - Login Required
   const handleBookNow = (item) => {
     setSelectedItem(item || selectedItem);
     setSelectedTheatre(null);
     setSelectedShow(null);
     setPendingPayment(null);
+
+    if (!isAuthenticated) {
+      setPendingPage("theater");
+      setCurrentPage("home");
+
+      alert("Please login first to book your movie ticket.");
+
+      return;
+    }
+
     setCurrentPage("theater");
   };
 
   // Select Theatre
   const handleSelectTheatre = (theatre) => {
+    if (!isAuthenticated) {
+      requireLogin("theater");
+      return;
+    }
+
     setSelectedTheatre(theatre);
     setCurrentPage("show");
   };
 
   // Select Show
   const handleShowContinue = (booking) => {
+    if (!isAuthenticated) {
+      setPendingPage("seat");
+      setCurrentPage("home");
+
+      alert("Please login before selecting seats.");
+
+      return;
+    }
+
     setSelectedShow(booking);
     setCurrentPage("seat");
   };
 
   // Select Seats
   const handleSeatContinue = (booking) => {
+    if (!isAuthenticated) {
+      requireLogin("seat");
+      return;
+    }
+
     setSelectedShow(booking);
     setCurrentPage("payment");
   };
 
-  // Payment: Open PinCode Page
+  // Payment
   const handlePayment = (paymentDetails) => {
+    if (!isAuthenticated) {
+      requireLogin("payment");
+      return;
+    }
+
     setPendingPayment(paymentDetails);
     setCurrentPage("pincode");
   };
 
-  // Successful Demo Verification
+  // Successful Payment
   const handlePaymentSuccess = (verifiedDetails) => {
+    if (!isAuthenticated) {
+      requireLogin("payment");
+      return;
+    }
+
     const newBookingId = `AUR${Date.now().toString().slice(-8)}`;
 
     const newBooking = {
@@ -181,6 +238,7 @@ function App() {
     setPendingPayment(null);
     setConfirmedBooking(null);
     setBookingId("");
+    setPendingPage(null);
     setCurrentPage("home");
   };
 
@@ -219,7 +277,7 @@ function App() {
             </button>
 
             <button
-              onClick={() => setCurrentPage("profile")}
+              onClick={() => requireLogin("profile")}
               style={{
                 background: "#E8C879",
                 color: "#10182B",
@@ -257,7 +315,7 @@ function App() {
       )}
 
       {/* Theatre Page */}
-      {currentPage === "theater" && (
+      {currentPage === "theater" && isAuthenticated && (
         <Theater
           selectedMovie={selectedItem}
           onBack={() => setCurrentPage("details")}
@@ -266,7 +324,7 @@ function App() {
       )}
 
       {/* Show Page */}
-      {currentPage === "show" && (
+      {currentPage === "show" && isAuthenticated && (
         <Show
           selectedMovie={selectedItem}
           selectedTheatre={selectedTheatre}
@@ -276,7 +334,7 @@ function App() {
       )}
 
       {/* Seat Page */}
-      {currentPage === "seat" && (
+      {currentPage === "seat" && isAuthenticated && (
         <Seat
           selectedBooking={selectedShow}
           onBack={() => setCurrentPage("show")}
@@ -285,7 +343,7 @@ function App() {
       )}
 
       {/* Payment Page */}
-      {currentPage === "payment" && (
+      {currentPage === "payment" && isAuthenticated && (
         <Payment
           booking={selectedShow}
           onBack={() => setCurrentPage("seat")}
@@ -293,8 +351,8 @@ function App() {
         />
       )}
 
-      {/* PIN CODE / DEMO VERIFICATION PAGE */}
-      {currentPage === "pincode" && (
+      {/* PIN CODE Page */}
+      {currentPage === "pincode" && isAuthenticated && (
         <PinCode
           booking={pendingPayment}
           onBack={() => setCurrentPage("payment")}
@@ -303,17 +361,17 @@ function App() {
       )}
 
       {/* Confirmation Page */}
-      {currentPage === "confirmation" && (
+      {currentPage === "confirmation" && isAuthenticated && (
         <Confirmation
           booking={confirmedBooking}
           bookingId={bookingId}
           onHome={handleGoHome}
-          onViewTicket={() => setCurrentPage("ticket")}
+          onViewTicket={() => requireLogin("ticket")}
         />
       )}
 
       {/* Ticket Page */}
-      {currentPage === "ticket" && (
+      {currentPage === "ticket" && isAuthenticated && (
         <Ticket
           booking={confirmedBooking}
           bookingId={bookingId}
@@ -323,7 +381,7 @@ function App() {
       )}
 
       {/* Profile Page */}
-      {currentPage === "profile" && (
+      {currentPage === "profile" && isAuthenticated && (
         <Profile onBack={handleGoHome} />
       )}
 

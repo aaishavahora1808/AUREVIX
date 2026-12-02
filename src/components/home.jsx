@@ -1,6 +1,12 @@
 
 
 
+
+
+
+
+
+
 import React, { useState, useEffect } from "react";
 
 const GOLD = "#E8C879";
@@ -826,7 +832,7 @@ function HeroBanner({ onExplore, onComing }) {
   );
 }
 
-export default function Home({ onSelectItem }) {
+export default function Home({ onSelectItem, onAuthSuccess, onLogout }) {
   const [page, setPage] = useState("Home");
   const [search, setSearch] = useState("");
 
@@ -837,6 +843,9 @@ export default function Home({ onSelectItem }) {
     useState("");
 
   const [selectedItem, setSelectedItem] = useState(null);
+  const [accessToken, setAccessToken] = useState(
+    () => localStorage.getItem("aurevixAccessToken") || localStorage.getItem("aurevixAccess") || ""
+  );
   const [loggedInUser, setLoggedInUser] = useState(() => {
     try {
       return JSON.parse(localStorage.getItem("aurevixUser")) || null;
@@ -1276,8 +1285,17 @@ export default function Home({ onSelectItem }) {
               </span>
               <button
                 onClick={() => {
+                  localStorage.removeItem("aurevixAccessToken");
+                  localStorage.removeItem("aurevixRefreshToken");
+                  localStorage.removeItem("aurevixAccess");
+                  localStorage.removeItem("aurevixRefresh");
                   localStorage.removeItem("aurevixUser");
+                  setAccessToken("");
                   setLoggedInUser(null);
+                  if (typeof onLogout === "function") {
+                    onLogout();
+                  }
+                  setPage("Home");
                 }}
                 style={{
                   color: "#F4E8C8",
@@ -2210,10 +2228,11 @@ export default function Home({ onSelectItem }) {
                 e.preventDefault();
 
                 const form = e.currentTarget;
+                const currentMode = authMode;
                 const password = form.elements.password.value;
                 const email = form.elements.email.value.trim();
 
-                if (authMode === "register") {
+                if (currentMode === "register") {
                   const confirmPassword =
                     form.elements.confirmPassword.value;
 
@@ -2224,12 +2243,12 @@ export default function Home({ onSelectItem }) {
                 }
 
                 const apiUrl =
-                  authMode === "login"
+                  currentMode === "login"
                     ? "http://127.0.0.1:8000/api/login/"
                     : "http://127.0.0.1:8000/api/register/";
 
                 const requestData =
-                  authMode === "login"
+                  currentMode === "login"
                     ? {
                         Email: email,
                         Password: password,
@@ -2254,23 +2273,88 @@ export default function Home({ onSelectItem }) {
 
                   const data = await response.json();
 
-                  if (response.ok && data.success) {
-                    if (authMode === "login") {
-                      setLoggedInUser(data.user);
-                      localStorage.setItem("aurevixUser", JSON.stringify(data.user));
+                  if (response.ok) {
+                    if (currentMode === "login") {
+                      // Supports the standard SimpleJWT response and
+                      // common nested response formats.
+                      const access =
+                        data.access ||
+                        data.tokens?.access ||
+                        data.token?.access ||
+                        data.data?.access ||
+                        (typeof data.token === "string" ? data.token : "");
+
+                      const refresh =
+                        data.refresh ||
+                        data.tokens?.refresh ||
+                        data.token?.refresh ||
+                        data.data?.refresh ||
+                        "";
+
+                      if (!access) {
+                        setAuthMessage(
+                          "Login response received, but JWT access token is missing. Please check your Django login API response."
+                        );
+                        return;
+                      }
+
+                      const user =
+                        data.user ||
+                        data.data?.user ||
+                        {
+                          FullName:
+                            data.FullName ||
+                            data.full_name ||
+                            data.fullName ||
+                            email,
+                          Email: email,
+                        };
+
+                      localStorage.setItem("aurevixAccessToken", access);
+                      localStorage.setItem("aurevixAccess", access);
+
+                      if (refresh) {
+                        localStorage.setItem("aurevixRefreshToken", refresh);
+                        localStorage.setItem("aurevixRefresh", refresh);
+                      } else {
+                        localStorage.removeItem("aurevixRefresh");
+                      }
+
+                      localStorage.setItem(
+                        "aurevixUser",
+                        JSON.stringify(user)
+                      );
+
+                      setAccessToken(access);
+                      setLoggedInUser(user);
+
+                      // Notify App.jsx that login succeeded.
+                      if (typeof onAuthSuccess === "function") {
+                        onAuthSuccess(user);
+                      }
+
                       setPage("Home");
                       setAuthMode(null);
                       setAuthMessage("");
                       setShowPassword(false);
                       setShowConfirmPassword(false);
                     } else {
-                      setAuthMessage(data.message || "Account created successfully!");
+                      // After successful account creation, close the auth
+                      // window and take the user directly to the Home page.
+                      setAuthMessage("");
+                      setShowPassword(false);
+                      setShowConfirmPassword(false);
+                      setAuthMode(null);
+                      setPage("Home");
                     }
                   } else {
-                    const errorMessage = data.message ||
+                    const errorMessage =
+                      data.message ||
                       (data.errors
                         ? Object.values(data.errors).flat().join(" ")
-                        : "Something went wrong.");
+                        : Object.values(data).flat().join(" ")) ||
+                      "Something went wrong.";
+
                     setAuthMessage(errorMessage);
                   }
                 } catch (error) {
@@ -2636,3 +2720,8 @@ export default function Home({ onSelectItem }) {
 
 
 
+
+
+
+
+ 
