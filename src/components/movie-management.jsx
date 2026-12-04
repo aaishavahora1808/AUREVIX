@@ -17,7 +17,46 @@ const getMovies = () => {
   }
 };
 
-function MovieManagement({ onBack }) {
+function MovieManagement({ onBack, isAdmin }) {
+
+  // ADMIN SECURITY CHECK
+  if (isAdmin !== true) {
+    return (
+      <div
+        style={{
+          minHeight: "100vh",
+          background: BG,
+          color: TEXT,
+          display: "flex",
+          justifyContent: "center",
+          alignItems: "center",
+          flexDirection: "column",
+          fontFamily: "Arial",
+          textAlign: "center",
+          padding: "20px",
+        }}
+      >
+        <h1 style={{ color: GOLD }}>AUREVIX</h1>
+        <h2>Access Denied</h2>
+        <p>Only Admin can access Movie Management.</p>
+        <button
+          onClick={onBack}
+          style={{
+            background: GOLD,
+            color: BG,
+            border: "none",
+            padding: "12px 20px",
+            borderRadius: "8px",
+            fontWeight: "bold",
+            cursor: "pointer",
+          }}
+        >
+          Back to Website
+        </button>
+      </div>
+    );
+  }
+
   const [movies, setMovies] = useState(getMovies);
   const [editingId, setEditingId] = useState(null);
   const [showForm, setShowForm] = useState(false);
@@ -75,6 +114,7 @@ function MovieManagement({ onBack }) {
 
   const handleChange = (e) => {
     const { name, value } = e.target;
+
     setForm((previous) => ({
       ...previous,
       [name]: value,
@@ -101,6 +141,7 @@ function MovieManagement({ onBack }) {
     setEditingId(movie.id);
     setShowForm(true);
     setMessage("");
+
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -172,6 +213,7 @@ function MovieManagement({ onBack }) {
       }}
     >
       <div style={{ maxWidth: "1150px", margin: "auto" }}>
+
         <div
           style={{
             display: "flex",
@@ -257,6 +299,7 @@ function MovieManagement({ onBack }) {
               <p style={{ color: MUTED, margin: "0 0 10px", fontSize: "13px" }}>
                 {label}
               </p>
+
               <h2 style={{ color: GOLD, margin: 0, fontSize: "28px" }}>
                 {value}
               </h2>
@@ -330,6 +373,7 @@ function MovieManagement({ onBack }) {
                   <label style={{ color: MUTED, fontSize: "14px" }}>
                     Movie Title *
                   </label>
+
                   <input
                     name="title"
                     value={form.title}
@@ -344,6 +388,7 @@ function MovieManagement({ onBack }) {
                   <label style={{ color: MUTED, fontSize: "14px" }}>
                     Category
                   </label>
+
                   <select
                     name="category"
                     value={form.category}
@@ -362,6 +407,7 @@ function MovieManagement({ onBack }) {
                   <label style={{ color: MUTED, fontSize: "14px" }}>
                     Release Year
                   </label>
+
                   <input
                     name="year"
                     value={form.year}
@@ -375,6 +421,7 @@ function MovieManagement({ onBack }) {
                   <label style={{ color: MUTED, fontSize: "14px" }}>
                     Language
                   </label>
+
                   <input
                     name="language"
                     value={form.language}
@@ -388,6 +435,7 @@ function MovieManagement({ onBack }) {
               <label style={{ color: MUTED, fontSize: "14px" }}>
                 Poster Image URL
               </label>
+
               <input
                 name="poster"
                 value={form.poster}
@@ -399,6 +447,7 @@ function MovieManagement({ onBack }) {
               <label style={{ color: MUTED, fontSize: "14px" }}>
                 Movie Description
               </label>
+
               <textarea
                 name="description"
                 value={form.description}
@@ -416,6 +465,7 @@ function MovieManagement({ onBack }) {
                   <p style={{ color: MUTED, fontSize: "13px" }}>
                     Poster Preview
                   </p>
+
                   <img
                     src={form.poster}
                     alt="Movie poster preview"
@@ -469,9 +519,11 @@ function MovieManagement({ onBack }) {
             }}
           >
             <div style={{ fontSize: "42px", marginBottom: "12px" }}>🎬</div>
+
             <h3 style={{ color: TEXT, margin: "0 0 10px" }}>
               No Movies Found
             </h3>
+
             <p style={{ color: MUTED, margin: 0 }}>
               Add your first movie using the Add New Movie button.
             </p>
@@ -514,7 +566,7 @@ function MovieManagement({ onBack }) {
                       display: "flex",
                       alignItems: "center",
                       justifyContent: "center",
-                      background: "#10182B",
+                      background: BG,
                       fontSize: "45px",
                     }}
                   >
@@ -587,6 +639,7 @@ function MovieManagement({ onBack }) {
                       <summary style={{ cursor: "pointer", fontSize: "13px" }}>
                         View Description
                       </summary>
+
                       <p style={{ fontSize: "13px", lineHeight: "1.6" }}>
                         {movie.description}
                       </p>

@@ -2,6 +2,8 @@
 from django.http import JsonResponse
 from django.contrib.auth.hashers import check_password
 from django.utils import timezone
+from django.shortcuts import get_object_or_404
+from django.core import signing
 from datetime import timedelta
 import uuid
 
@@ -11,7 +13,7 @@ from django.db.models import Q
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
 from rest_framework import status
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import IsAuthenticated, BasePermission
 
 from rest_framework_simplejwt.tokens import RefreshToken
 
@@ -32,12 +34,27 @@ from .models import (
 
 
 # ==========================================
+# ADMIN PERMISSION
+# ==========================================
+
+class IsAdmin(BasePermission):
+
+    def has_permission(self, request, view):
+        return (
+            request.user
+            and request.user.is_authenticated
+            and getattr(request.user, 'Role', 'User') == 'Admin'
+        )
+
+
+# ==========================================
 # HOME API
 # ==========================================
 
 def home(request):
+
     return JsonResponse({
-        'message': 'AURAVIX API is working!'
+        'message': 'AUREVIX API is working!'
     })
 
 
@@ -52,7 +69,7 @@ def register(request):
 
     if serializer.is_valid():
 
-        user = serializer.save()
+        user = serializer.save(Role='User')
 
         return Response({
             'success': True,
@@ -61,7 +78,8 @@ def register(request):
                 'UserID': user.UserID,
                 'FullName': user.FullName,
                 'Email': user.Email,
-                'Phone': user.Phone
+                'Phone': user.Phone,
+                'Role': user.Role
             }
         }, status=status.HTTP_201_CREATED)
 
@@ -102,6 +120,7 @@ def login(request):
 
         refresh['UserID'] = user.UserID
         refresh['Email'] = user.Email
+        refresh['Role'] = user.Role
 
         access = refresh.access_token
 
@@ -116,7 +135,8 @@ def login(request):
                 'UserID': user.UserID,
                 'FullName': user.FullName,
                 'Email': user.Email,
-                'Phone': user.Phone
+                'Phone': user.Phone,
+                'Role': user.Role
             }
         }, status=status.HTTP_200_OK)
 
@@ -127,25 +147,247 @@ def login(request):
 
 
 # ==========================================
-# PROTECTED PROFILE API
+# PROFILE API - GET / UPDATE
 # ==========================================
 
-@api_view(['GET'])
+@api_view(['GET', 'PUT', 'PATCH'])
 @permission_classes([IsAuthenticated])
 def profile(request):
 
     user = request.user
 
+    # UPDATE PROFILE
+    if request.method in ['PUT', 'PATCH']:
+
+        full_name = request.data.get(
+            'FullName',
+            user.FullName
+        )
+
+        email = request.data.get(
+            'Email',
+            user.Email
+        )
+
+        phone = request.data.get(
+            'Phone',
+            user.Phone
+        )
+
+        if not full_name or not str(full_name).strip():
+            return Response({
+                'success': False,
+                'message': 'Full name is required.'
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        if not email or not str(email).strip():
+            return Response({
+                'success': False,
+                'message': 'Email is required.'
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        full_name = str(full_name).strip()
+        email = str(email).strip()
+        phone = str(phone or '').strip()
+
+        # CHECK DUPLICATE EMAIL
+        if User.objects.filter(
+            Email__iexact=email
+        ).exclude(
+            UserID=user.UserID
+        ).exists():
+
+            return Response({
+                'success': False,
+                'message': 'This email is already registered.'
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+
+            user.FullName = full_name
+            user.Email = email
+            user.Phone = phone
+
+            user.save(update_fields=[
+                'FullName',
+                'Email',
+                'Phone'
+            ])
+
+        except Exception as e:
+
+            return Response({
+                'success': False,
+                'message': 'Unable to update profile.',
+                'error': str(e)
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    # RETURN PROFILE DATA
     return Response({
         'success': True,
-        'message': 'Profile fetched successfully!',
+        'message': (
+            'Profile fetched successfully!'
+            if request.method == 'GET'
+            else 'Profile updated successfully!'
+        ),
         'user': {
             'UserID': user.UserID,
             'FullName': user.FullName,
             'Email': user.Email,
-            'Phone': user.Phone
+            'Phone': user.Phone,
+            'Role': user.Role
         }
     }, status=status.HTTP_200_OK)
+
+
+# ==========================================
+# ADMIN MOVIE MANAGEMENT
+# ==========================================
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated, IsAdmin])
+def admin_movies(request):
+
+    movie_list = Movie.objects.all().order_by('MovieID')
+
+    data = []
+
+    for movie in movie_list:
+        data.append({
+            'MovieID': movie.MovieID,
+            'MovieName': movie.MovieName
+        })
+
+    return Response({
+        'success': True,
+        'count': len(data),
+        'movies': data
+    }, status=status.HTTP_200_OK)
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated, IsAdmin])
+def admin_add_movie(request):
+
+    movie_name = request.data.get('MovieName')
+
+    if not movie_name or not str(movie_name).strip():
+        return Response({
+            'success': False,
+            'message': 'MovieName is required.'
+        }, status=status.HTTP_400_BAD_REQUEST)
+
+    movie_name = str(movie_name).strip()
+
+    if Movie.objects.filter(MovieName__iexact=movie_name).exists():
+        return Response({
+            'success': False,
+            'message': 'This movie already exists.'
+        }, status=status.HTTP_400_BAD_REQUEST)
+
+    try:
+        movie = Movie.objects.create(
+            MovieName=movie_name
+        )
+
+        return Response({
+            'success': True,
+            'message': 'Movie added successfully!',
+            'movie': {
+                'MovieID': movie.MovieID,
+                'MovieName': movie.MovieName
+            }
+        }, status=status.HTTP_201_CREATED)
+
+    except Exception as e:
+        return Response({
+            'success': False,
+            'message': 'Unable to add movie.',
+            'error': str(e)
+        }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+@api_view(['PUT', 'PATCH'])
+@permission_classes([IsAuthenticated, IsAdmin])
+def admin_edit_movie(request, movie_id):
+
+    movie = get_object_or_404(
+        Movie,
+        MovieID=movie_id
+    )
+
+    movie_name = request.data.get('MovieName')
+
+    if not movie_name or not str(movie_name).strip():
+        return Response({
+            'success': False,
+            'message': 'MovieName is required.'
+        }, status=status.HTTP_400_BAD_REQUEST)
+
+    movie_name = str(movie_name).strip()
+
+    duplicate = Movie.objects.filter(
+        MovieName__iexact=movie_name
+    ).exclude(
+        MovieID=movie_id
+    ).exists()
+
+    if duplicate:
+        return Response({
+            'success': False,
+            'message': 'Another movie with this name already exists.'
+        }, status=status.HTTP_400_BAD_REQUEST)
+
+    try:
+        movie.MovieName = movie_name
+        movie.save(update_fields=['MovieName'])
+
+        return Response({
+            'success': True,
+            'message': 'Movie updated successfully!',
+            'movie': {
+                'MovieID': movie.MovieID,
+                'MovieName': movie.MovieName
+            }
+        }, status=status.HTTP_200_OK)
+
+    except Exception as e:
+        return Response({
+            'success': False,
+            'message': 'Unable to update movie.',
+            'error': str(e)
+        }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+@api_view(['DELETE'])
+@permission_classes([IsAuthenticated, IsAdmin])
+def admin_delete_movie(request, movie_id):
+
+    movie = get_object_or_404(
+        Movie,
+        MovieID=movie_id
+    )
+
+    if Show.objects.filter(Movie=movie).exists():
+        return Response({
+            'success': False,
+            'message': 'This movie has shows. Remove its shows before deleting it.'
+        }, status=status.HTTP_400_BAD_REQUEST)
+
+    try:
+        movie.delete()
+
+        return Response({
+            'success': True,
+            'message': 'Movie deleted successfully!'
+        }, status=status.HTTP_200_OK)
+
+    except Exception as e:
+        return Response({
+            'success': False,
+            'message': 'Unable to delete movie.',
+            'error': str(e)
+        }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
 # ==========================================
@@ -842,5 +1084,185 @@ def payment_status(request):
         return Response({
             'success': False,
             'message': 'Unable to fetch payment status.',
+            'error': str(e)
+        }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+# ==========================================
+# CREATE SECURE TICKET LINK
+# ==========================================
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def create_ticket_link(request):
+
+    booking_id = request.data.get('BookingID')
+
+    if not booking_id:
+        return Response({
+            'success': False,
+            'message': 'BookingID is required.'
+        }, status=status.HTTP_400_BAD_REQUEST)
+
+    try:
+
+        booking = Booking.objects.get(
+            BookingID=booking_id,
+            User=request.user
+        )
+
+        if (
+            booking.BookingStatus != 'Confirmed'
+            or booking.PaymentStatus not in [
+                'Paid', 'Success', 'Successful', 'Completed'
+            ]
+        ):
+            return Response({
+                'success': False,
+                'message': 'Ticket is not confirmed or payment is incomplete.'
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        token = signing.dumps(
+            {'BookingID': booking.BookingID},
+            salt='aurevix-ticket',
+            compress=True
+        )
+
+        return Response({
+            'success': True,
+            'message': 'Ticket link created successfully.',
+            'ticketToken': token
+        }, status=status.HTTP_200_OK)
+
+    except Booking.DoesNotExist:
+
+        return Response({
+            'success': False,
+            'message': 'Booking not found.'
+        }, status=status.HTTP_404_NOT_FOUND)
+
+    except Exception as e:
+
+        return Response({
+            'success': False,
+            'message': 'Unable to create ticket link.',
+            'error': str(e)
+        }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+# ==========================================
+# PUBLIC TICKET API - QR SCAN
+# ==========================================
+
+@api_view(['GET'])
+def public_ticket(request, token):
+
+    try:
+
+        ticket_data = signing.loads(
+            token,
+            salt='aurevix-ticket',
+            max_age=60 * 60 * 24 * 30
+        )
+
+        booking_id = ticket_data.get('BookingID')
+
+        if not booking_id:
+            return Response({
+                'success': False,
+                'message': 'Invalid ticket link.'
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        booking = Booking.objects.select_related(
+            'Show__Movie',
+            'Show__Screen__Theatre'
+        ).get(
+            BookingID=booking_id
+        )
+
+        if (
+            booking.BookingStatus != 'Confirmed'
+            or booking.PaymentStatus not in [
+                'Paid', 'Success', 'Successful', 'Completed'
+            ]
+        ):
+            return Response({
+                'success': False,
+                'message': 'This ticket is not confirmed.'
+            }, status=status.HTTP_403_FORBIDDEN)
+
+        booking_seats = BookingSeat.objects.filter(
+            Booking=booking
+        ).select_related('Seat')
+
+        seat_names = [
+            item.Seat.SeatNumber
+            for item in booking_seats
+        ]
+
+        payment = Payment.objects.filter(
+            Booking=booking,
+            PaymentStatus__in=[
+                'Success', 'Paid', 'Successful', 'Completed'
+            ]
+        ).order_by('-PaymentID').first()
+
+        show = booking.Show
+        movie = show.Movie
+        theatre = show.Screen.Theatre
+
+        show_date = show.ShowDate
+        show_time = show.ShowTime
+
+        return Response({
+            'success': True,
+            'booking': {
+                'BookingID': booking.BookingID,
+                'movie': {
+                    'title': movie.MovieName
+                },
+                'theatre': {
+                    'name': theatre.TheatreName,
+                    'city': theatre.City
+                },
+                'seats': seat_names,
+                'totalAmount': str(booking.TotalAmount or 0),
+                'date': show_date.strftime('%d-%m-%Y'),
+                'day': show_date.strftime('%A'),
+                'time': show_time.strftime('%I:%M %p'),
+                'paymentMethod': (
+                    payment.PaymentMethod if payment else '—'
+                ),
+                'BookingStatus': booking.BookingStatus,
+                'PaymentStatus': booking.PaymentStatus
+            }
+        }, status=status.HTTP_200_OK)
+
+    except signing.SignatureExpired:
+
+        return Response({
+            'success': False,
+            'message': 'Ticket link has expired.'
+        }, status=status.HTTP_410_GONE)
+
+    except signing.BadSignature:
+
+        return Response({
+            'success': False,
+            'message': 'Invalid ticket QR code.'
+        }, status=status.HTTP_400_BAD_REQUEST)
+
+    except Booking.DoesNotExist:
+
+        return Response({
+            'success': False,
+            'message': 'Ticket booking not found.'
+        }, status=status.HTTP_404_NOT_FOUND)
+
+    except Exception as e:
+
+        return Response({
+            'success': False,
+            'message': 'Unable to open ticket.',
             'error': str(e)
         }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)

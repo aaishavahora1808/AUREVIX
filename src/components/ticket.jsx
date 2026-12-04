@@ -8,26 +8,42 @@ const CARD = "#18233A";
 const TEXT = "#F7F3E9";
 const MUTED = "#B9C2D7";
 
-function Ticket({ booking, bookingId, onBack, onHome }) {
-
+function Ticket({
+  booking,
+  bookingId,
+  onBack,
+  onHome,
+  showQR = true,
+  qrValue,
+}) {
   const movieName =
     booking?.movie?.title ||
     booking?.movie?.name ||
-    booking?.movie ||
+    booking?.MovieName ||
+    (typeof booking?.movie === "string" ? booking.movie : null) ||
     "Selected Movie";
 
   const theatreName =
     booking?.theatre?.name ||
-    booking?.theatre ||
+    booking?.TheatreName ||
+    (typeof booking?.theatre === "string" ? booking.theatre : null) ||
     "Selected Theatre";
 
-  const cityName = booking?.theatre?.city || "—";
+  const cityName =
+    booking?.theatre?.city ||
+    booking?.City ||
+    "—";
 
-  const seats = Array.isArray(booking?.seats)
-    ? booking.seats.join(", ")
-    : "—";
+  const seatData = booking?.seats || booking?.Seats;
 
-  const totalAmount = booking?.totalAmount || 0;
+  const seats = Array.isArray(seatData)
+    ? seatData.join(", ")
+    : seatData || "—";
+
+  const totalAmount =
+    booking?.totalAmount ??
+    booking?.TotalAmount ??
+    0;
 
   const actualBookingId =
     bookingId ||
@@ -36,21 +52,51 @@ function Ticket({ booking, bookingId, onBack, onHome }) {
     booking?.id ||
     "AUREVIX-DEMO";
 
-  // QR CODE DATA
-  const qrData = JSON.stringify({
-    app: "AUREVIX",
-    bookingId: actualBookingId,
-  });
+  const bookingStatus =
+    booking?.BookingStatus ||
+    booking?.bookingStatus ||
+    "Confirmed";
+
+  const dateValue =
+    booking?.date ||
+    booking?.ShowDate ||
+    "—";
+
+  const dateObject =
+    dateValue !== "—"
+      ? new Date(dateValue + "T00:00:00")
+      : null;
+
+  const dayValue =
+    booking?.day ||
+    (dateObject && !isNaN(dateObject.getTime())
+      ? dateObject.toLocaleDateString("en-US", {
+          weekday: "long",
+        })
+      : "—");
+
+  const showTime =
+    booking?.time ||
+    booking?.ShowTime ||
+    "—";
+
+  const paymentMethod =
+    booking?.paymentMethod ||
+    booking?.PaymentMethod ||
+    "—";
 
   const ticketDetails = [
     ["Theatre", theatreName],
     ["City", cityName],
-    ["Date", booking?.date || "—"],
-    ["Day", booking?.day || "—"],
-    ["Show Time", booking?.time || "—"],
+    ["Date", dateValue],
+    ["Day", dayValue],
+    ["Show Time", showTime],
     ["Seats", seats],
-    ["Payment Method", booking?.paymentMethod || "—"],
+    ["Payment Method", paymentMethod],
   ];
+
+  // QR LINK APP.JSX SE MILEGA
+  const finalQRValue = qrValue || "";
 
   return (
     <div
@@ -91,19 +137,21 @@ function Ticket({ booking, bookingId, onBack, onHome }) {
             AUREVIX
           </h2>
 
-          <button
-            onClick={onBack}
-            style={{
-              background: "transparent",
-              color: GOLD,
-              border: `1px solid ${GOLD}70`,
-              padding: "10px 18px",
-              borderRadius: "8px",
-              cursor: "pointer",
-            }}
-          >
-            ← Back to Confirmation
-          </button>
+          {onBack && (
+            <button
+              onClick={onBack}
+              style={{
+                background: "transparent",
+                color: GOLD,
+                border: `1px solid ${GOLD}70`,
+                padding: "10px 18px",
+                borderRadius: "8px",
+                cursor: "pointer",
+              }}
+            >
+              ← Back to Confirmation
+            </button>
+          )}
         </div>
 
         {/* PAGE HEADING */}
@@ -199,7 +247,13 @@ function Ticket({ booking, bookingId, onBack, onHome }) {
               }}
             >
               <div>
-                <p style={{ color: MUTED, fontSize: "12px", margin: "0 0 6px" }}>
+                <p
+                  style={{
+                    color: MUTED,
+                    fontSize: "12px",
+                    margin: "0 0 6px",
+                  }}
+                >
                   BOOKING ID
                 </p>
 
@@ -209,12 +263,18 @@ function Ticket({ booking, bookingId, onBack, onHome }) {
               </div>
 
               <div style={{ textAlign: "right" }}>
-                <p style={{ color: MUTED, fontSize: "12px", margin: "0 0 6px" }}>
+                <p
+                  style={{
+                    color: MUTED,
+                    fontSize: "12px",
+                    margin: "0 0 6px",
+                  }}
+                >
                   BOOKING STATUS
                 </p>
 
                 <strong style={{ color: GOLD, fontSize: "15px" }}>
-                  DEMO CONFIRMED
+                  {bookingStatus.toString().toUpperCase()}
                 </strong>
               </div>
             </div>
@@ -278,56 +338,72 @@ function Ticket({ booking, bookingId, onBack, onHome }) {
               </strong>
             </div>
 
-            {/* REAL QR CODE - SAME PLACEHOLDER SIZE */}
+            {/* QR CODE - ONLY NORMAL TICKET */}
 
-            <div
-              style={{
-                borderTop: `1px dashed ${GOLD}80`,
-                paddingTop: "22px",
-                marginTop: "10px",
-                textAlign: "center",
-              }}
-            >
+            {showQR && (
               <div
                 style={{
-                  width: "125px",
-                  height: "125px",
-                  margin: "0 auto 12px",
-                  background: "#F7F3E9",
-                  borderRadius: "10px",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  padding: "10px",
-                  boxSizing: "border-box",
+                  borderTop: `1px dashed ${GOLD}80`,
+                  paddingTop: "22px",
+                  marginTop: "10px",
+                  textAlign: "center",
                 }}
               >
-                <QRCodeCanvas
-                  value={qrData}
-                  size={105}
-                  level="H"
-                  includeMargin={false}
-                  bgColor="#F7F3E9"
-                  fgColor="#18233A"
-                  style={{
-                    display: "block",
-                    maxWidth: "100%",
-                    height: "auto",
-                  }}
-                />
-              </div>
+                {finalQRValue ? (
+                  <>
+                    <div
+                      style={{
+                        width: "125px",
+                        height: "125px",
+                        margin: "0 auto 12px",
+                        background: "#F7F3E9",
+                        borderRadius: "10px",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        padding: "10px",
+                        boxSizing: "border-box",
+                      }}
+                    >
+                      <QRCodeCanvas
+                        value={finalQRValue}
+                        size={105}
+                        level="H"
+                        includeMargin={false}
+                        bgColor="#F7F3E9"
+                        fgColor="#18233A"
+                        style={{
+                          display: "block",
+                          maxWidth: "100%",
+                          height: "auto",
+                        }}
+                      />
+                    </div>
 
-              <p
-                style={{
-                  color: MUTED,
-                  fontSize: "12px",
-                  lineHeight: "1.6",
-                  margin: 0,
-                }}
-              >
-                Scan your QR code for booking identification.
-              </p>
-            </div>
+                    <p
+                      style={{
+                        color: MUTED,
+                        fontSize: "12px",
+                        lineHeight: "1.6",
+                        margin: 0,
+                      }}
+                    >
+                      Scan your QR code to view your complete ticket.
+                    </p>
+                  </>
+                ) : (
+                  <p
+                    style={{
+                      color: GOLD,
+                      fontSize: "13px",
+                      margin: 0,
+                    }}
+                  >
+                    QR ticket link is not available.
+                  </p>
+                )}
+              </div>
+            )}
 
           </div>
 
@@ -348,33 +424,35 @@ function Ticket({ booking, bookingId, onBack, onHome }) {
 
         </div>
 
-        {/* HOME BUTTON */}
+        {/* HOME BUTTON - HIDE ON PUBLIC TICKET */}
 
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "center",
-            gap: "12px",
-            flexWrap: "wrap",
-            marginTop: "25px",
-          }}
-        >
-          <button
-            onClick={onHome}
+        {onHome && (
+          <div
             style={{
-              background: GOLD,
-              color: BG,
-              border: "none",
-              padding: "14px 25px",
-              borderRadius: "9px",
-              fontWeight: "bold",
-              cursor: "pointer",
-              fontSize: "14px",
+              display: "flex",
+              justifyContent: "center",
+              gap: "12px",
+              flexWrap: "wrap",
+              marginTop: "25px",
             }}
           >
-            Back to Home
-          </button>
-        </div>
+            <button
+              onClick={onHome}
+              style={{
+                background: GOLD,
+                color: BG,
+                border: "none",
+                padding: "14px 25px",
+                borderRadius: "9px",
+                fontWeight: "bold",
+                cursor: "pointer",
+                fontSize: "14px",
+              }}
+            >
+              Back to Home
+            </button>
+          </div>
+        )}
 
       </div>
     </div>

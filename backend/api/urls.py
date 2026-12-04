@@ -12,18 +12,20 @@ urlpatterns = [
     path('register/', views.register, name='register'),
     path('login/', views.login, name='login'),
     path('profile/', views.profile, name='profile'),
-
-    # JWT TOKEN REFRESH
     path('token/refresh/', TokenRefreshView.as_view(), name='token_refresh'),
+
+    # ADMIN MOVIE MANAGEMENT
+    path('admin/movies/', views.admin_movies, name='admin_movies'),
+    path('admin/movies/add/', views.admin_add_movie, name='admin_add_movie'),
+    path('admin/movies/<int:movie_id>/', views.admin_edit_movie, name='admin_edit_movie'),
+    path('admin/movies/<int:movie_id>/delete/', views.admin_delete_movie, name='admin_delete_movie'),
 
     # THEATRES
     path('theatres/', views.theatres, name='theatres'),
     path('select-theatre/', views.select_theatre, name='select_theatre'),
 
-    # SHOWS
+    # SHOWS AND SEATS
     path('shows/', views.shows, name='shows'),
-
-    # SEATS
     path('seats/', views.seats, name='seats'),
 
     # BOOKING
@@ -34,4 +36,7 @@ urlpatterns = [
     path('verify-payment/', views.verify_payment, name='verify_payment'),
     path('payment-status/', views.payment_status, name='payment_status'),
 
+    # QR TICKET
+    path('create-ticket-link/', views.create_ticket_link, name='create_ticket_link'),
+    path('public-ticket/<str:token>/', views.public_ticket, name='public_ticket'),
 ]

@@ -9,6 +9,7 @@ class User(models.Model):
     Email = models.CharField(max_length=100)
     Password = models.CharField(max_length=255)
     Phone = models.CharField(max_length=15)
+    Role = models.CharField(max_length=20, default='User')
 
     class Meta:
         db_table = 'Users'

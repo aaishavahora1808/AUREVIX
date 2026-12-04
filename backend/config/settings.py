@@ -11,11 +11,16 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 # SECURITY
 
-SECRET_KEY = 'django-insecure-s2x)l-0doal3)moal3)mo9&i(0i0f&1692aki%8@8%9a9uyknrk6v2t1'
+SECRET_KEY = 'jyFDEOFHAjfGTW7THmBNplSpCKrzP_cBaoLA9y7eszCQMjJF9ZHRbOf8Ia7hpQqRHjQ'
 
 DEBUG = True
 
-ALLOWED_HOSTS = ['localhost', '127.0.0.1']
+ALLOWED_HOSTS = [
+    'localhost',
+    '127.0.0.1',
+    '10.45.54.116',
+    '192.168.0.24',
+]
 
 
 # APPLICATION DEFINITION
@@ -32,7 +37,7 @@ INSTALLED_APPS = [
     'rest_framework',
     'corsheaders',
 
-    # Project App
+    # PROJECT APP
     'api',
 ]
 
@@ -40,8 +45,11 @@ INSTALLED_APPS = [
 # MIDDLEWARE
 
 MIDDLEWARE = [
-    'django.middleware.security.SecurityMiddleware',
+
+    # CORS MIDDLEWARE
     'corsheaders.middleware.CorsMiddleware',
+
+    'django.middleware.security.SecurityMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
@@ -138,10 +146,18 @@ MAILERS = {
 # REACT FRONTEND CORS CONFIGURATION
 
 CORS_ALLOWED_ORIGINS = [
-    "http://localhost:3000",
-    "http://127.0.0.1:3000",
-    "http://localhost:5173",
-    "http://127.0.0.1:5173",
+
+    # LOCALHOST
+    'http://localhost:5173',
+    'http://127.0.0.1:5173',
+
+    # LAPTOP IP
+    'http://10.45.54.116:5173',
+    'http://192.168.0.24:5173',
+
+    # OPTIONAL PORT 3000
+    'http://localhost:3000',
+    'http://127.0.0.1:3000',
 ]
 
 
