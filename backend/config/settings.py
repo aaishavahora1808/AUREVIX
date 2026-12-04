@@ -18,7 +18,7 @@ DEBUG = True
 ALLOWED_HOSTS = [
     'localhost',
     '127.0.0.1',
-    '192.168.0.24',
+    '192.168.0.226',
 ]
 
 # APPLICATION DEFINITION
@@ -82,8 +82,8 @@ WSGI_APPLICATION = 'config.wsgi.application'
 DATABASES = {
     'default': {
         'ENGINE': 'mssql',
-        'NAME': 'auravix',
-        'HOST': r'localhost\SQLEXPRESS',
+        'NAME': 'AUREVIX',
+        'HOST': 'localhost',
         'PORT': '',
         'OPTIONS': {
             'driver': 'ODBC Driver 18 for SQL Server',
@@ -145,11 +145,10 @@ MAILERS = {
 CORS_ALLOWED_ORIGINS = [
     'http://localhost:5173',
     'http://127.0.0.1:5173',
-    'http://192.168.0.24:5173',
+    'http://192.168.0.226:5173',
     'http://localhost:3000',
     'http://127.0.0.1:3000',
 ]
-
 # REST FRAMEWORK
 
 REST_FRAMEWORK = {
