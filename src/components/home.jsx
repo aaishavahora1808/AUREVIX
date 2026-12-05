@@ -2244,9 +2244,8 @@ export default function Home({ onSelectItem, onAuthSuccess, onLogout }) {
 
                      const apiUrl =
   currentMode === "login"
-    ? "http://10.45.54.116:8000/api/login/"
-    : "http://10.45.54.116:8000/api/register/";
-
+    ? "http://127.0.0.1:8000/api/login/"
+   :"http://127.0.0.1:8000/api/register/"
                 const requestData =
                   currentMode === "login"
                     ? {

@@ -18,10 +18,8 @@ DEBUG = True
 ALLOWED_HOSTS = [
     'localhost',
     '127.0.0.1',
-    '10.45.54.116',
     '192.168.0.24',
 ]
-
 
 # APPLICATION DEFINITION
 
@@ -33,11 +31,9 @@ INSTALLED_APPS = [
     'django.contrib.messages',
     'django.contrib.staticfiles',
 
-    # REST API
     'rest_framework',
     'corsheaders',
 
-    # PROJECT APP
     'api',
 ]
 
@@ -45,8 +41,6 @@ INSTALLED_APPS = [
 # MIDDLEWARE
 
 MIDDLEWARE = [
-
-    # CORS MIDDLEWARE
     'corsheaders.middleware.CorsMiddleware',
 
     'django.middleware.security.SecurityMiddleware',
@@ -113,6 +107,9 @@ AUTH_PASSWORD_VALIDATORS = [
         'NAME': 'django.contrib.auth.password_validation.CommonPasswordValidator',
     },
     {
+        'NAME': 'django.contrib.auth.password_validation.CommonPasswordValidator',
+    },
+    {
         'NAME': 'django.contrib.auth.password_validation.NumericPasswordValidator',
     },
 ]
@@ -139,29 +136,21 @@ STATIC_URL = 'static/'
 MAILERS = {
     'default': {
         'BACKEND': 'django.core.mail.backends.console.EmailBackend',
-    },
+    }
 }
 
 
-# REACT FRONTEND CORS CONFIGURATION
+# CORS CONFIGURATION
 
 CORS_ALLOWED_ORIGINS = [
-
-    # LOCALHOST
     'http://localhost:5173',
     'http://127.0.0.1:5173',
-
-    # LAPTOP IP
-    'http://10.45.54.116:5173',
     'http://192.168.0.24:5173',
-
-    # OPTIONAL PORT 3000
     'http://localhost:3000',
     'http://127.0.0.1:3000',
 ]
 
-
-# REST FRAMEWORK + CUSTOM JWT AUTHENTICATION
+# REST FRAMEWORK
 
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': (

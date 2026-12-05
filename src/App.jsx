@@ -13,16 +13,18 @@ import Ticket from "./components/ticket";
 import Profile from "./components/profile";
 import MovieManagement from "./components/movie-management";
 
-// API URL
-const API_URL = "http://10.45.54.116:8000/api";
+// API URL - LOCAL DJANGO BACKEND
+// SEAT BOOKING, LOGIN AND PAYMENT URL - UNCHANGED
+const API_URL = "http://127.0.0.1:8000/api";
 const REFRESH_API_URL = `${API_URL}/token/refresh/`;
 
-const FRONTEND_URL = "http://10.45.54.116:5173";
+// PUBLIC API URL - FOR MOBILE QR TICKET
+const PUBLIC_API_URL = "http://192.168.0.26:8000/api";
 
-// ==========================================
+// FRONTEND URL - FOR MOBILE QR SCAN
+const FRONTEND_URL = "http://192.168.0.26:5173";
+
 // PUBLIC TICKET TOKEN FROM URL
-// ==========================================
-
 const getPublicTicketToken = () => {
   const match = window.location.pathname.match(/^\/ticket\/(.+)\/?$/);
 
@@ -35,10 +37,7 @@ const getPublicTicketToken = () => {
   }
 };
 
-// ==========================================
 // AUTOMATIC JWT TOKEN REFRESH
-// ==========================================
-
 const authorizedFetch = async (url, options = {}) => {
   let accessToken =
     localStorage.getItem("aurevixAccessToken") ||
@@ -124,10 +123,7 @@ const authorizedFetch = async (url, options = {}) => {
   return response;
 };
 
-// ==========================================
 // APP
-// ==========================================
-
 function App() {
   const [selectedItem, setSelectedItem] = useState(null);
   const [selectedTheatre, setSelectedTheatre] = useState(null);
@@ -163,9 +159,7 @@ function App() {
         localStorage.getItem("aurevixAccessToken") ||
         localStorage.getItem("aurevixAccess");
 
-      return savedUser && token
-        ? JSON.parse(savedUser)
-        : null;
+      return savedUser && token ? JSON.parse(savedUser) : null;
     } catch (error) {
       console.error("Could not restore login:", error);
       localStorage.removeItem("aurevixUser");
@@ -193,20 +187,14 @@ function App() {
 
   const isAdmin = isAuthenticated && userRole === "admin";
 
-  // ==========================================
   // PREVENT UNAUTHORIZED MOVIE MANAGEMENT ACCESS
-  // ==========================================
-
   useEffect(() => {
     if (currentPage === "movie-management" && !isAdmin) {
       setCurrentPage("home");
     }
   }, [currentPage, isAdmin]);
 
-  // ==========================================
   // LOAD PUBLIC TICKET AFTER QR SCAN
-  // ==========================================
-
   useEffect(() => {
     if (!publicTicketToken) return;
 
@@ -215,23 +203,21 @@ function App() {
         setPublicTicketLoading(true);
         setPublicTicketError("");
 
+        // MOBILE QR TICKET API
         const response = await fetch(
-          `${API_URL}/public-ticket/${encodeURIComponent(publicTicketToken)}/`
+          `${PUBLIC_API_URL}/public-ticket/${encodeURIComponent(publicTicketToken)}/`
         );
 
         const result = await response.json();
 
         if (!response.ok || !result.success || !result.booking) {
-          throw new Error(
-            result.message || "Unable to load ticket."
-          );
+          throw new Error(result.message || "Unable to load ticket.");
         }
 
         setPublicTicket(result.booking);
         setCurrentPage("public-ticket");
       } catch (error) {
         console.error("Public ticket error:", error);
-
         setPublicTicketError(
           error.message || "Ticket could not be opened."
         );
@@ -243,20 +229,14 @@ function App() {
     loadPublicTicket();
   }, [publicTicketToken]);
 
-  // ==========================================
   // LOGIN SUCCESS
-  // ==========================================
-
   const handleAuthSuccess = (user) => {
     if (!user) return;
 
     setAuthUser(user);
 
     try {
-      localStorage.setItem(
-        "aurevixUser",
-        JSON.stringify(user)
-      );
+      localStorage.setItem("aurevixUser", JSON.stringify(user));
     } catch (error) {
       console.error("Could not save login:", error);
     }
@@ -267,29 +247,20 @@ function App() {
     }
   };
 
-  // ==========================================
   // PROFILE USER UPDATE
-  // ==========================================
-
   const handleProfileUpdate = (updatedUser) => {
     if (!updatedUser) return;
 
     setAuthUser(updatedUser);
 
     try {
-      localStorage.setItem(
-        "aurevixUser",
-        JSON.stringify(updatedUser)
-      );
+      localStorage.setItem("aurevixUser", JSON.stringify(updatedUser));
     } catch (error) {
       console.error("Could not update profile:", error);
     }
   };
 
-  // ==========================================
   // LOGOUT
-  // ==========================================
-
   const handleLogout = () => {
     setAuthUser(null);
 
@@ -312,17 +283,12 @@ function App() {
     setTicketUrl("");
   };
 
-  // ==========================================
   // LOGIN REQUIRED CHECK
-  // ==========================================
-
   const requireLogin = (page) => {
     if (!isAuthenticated) {
       setPendingPage(page);
       setCurrentPage("home");
-
       alert("Please login first to continue.");
-
       return false;
     }
 
@@ -330,10 +296,7 @@ function App() {
     return true;
   };
 
-  // ==========================================
   // SELECT MOVIE
-  // ==========================================
-
   const handleSelectMovie = (item) => {
     setSelectedItem(item);
 
@@ -346,26 +309,20 @@ function App() {
     setTicketUrl("");
 
     setPendingPage(null);
-
     setCurrentPage("details");
   };
 
-  // ==========================================
   // BOOK NOW
-  // ==========================================
-
   const handleBookNow = (item) => {
     setSelectedItem(item || selectedItem);
 
     setSelectedTheatre(null);
     setSelectedShow(null);
-
     setPendingPayment(null);
 
     if (!isAuthenticated) {
       setPendingPage("theater");
       setCurrentPage("home");
-
       alert("Please login first to book your movie ticket.");
       return;
     }
@@ -373,10 +330,7 @@ function App() {
     setCurrentPage("theater");
   };
 
-  // ==========================================
   // SELECT THEATRE
-  // ==========================================
-
   const handleSelectTheatre = (theatre) => {
     if (!isAuthenticated) {
       requireLogin("theater");
@@ -387,15 +341,11 @@ function App() {
     setCurrentPage("show");
   };
 
-  // ==========================================
   // SELECT SHOW
-  // ==========================================
-
   const handleShowContinue = (booking) => {
     if (!isAuthenticated) {
       setPendingPage("seat");
       setCurrentPage("home");
-
       alert("Please login before selecting seats.");
       return;
     }
@@ -404,10 +354,7 @@ function App() {
     setCurrentPage("seat");
   };
 
-  // ==========================================
   // CREATE BOOKING IN DATABASE
-  // ==========================================
-
   const handleSeatContinue = async (booking) => {
     if (!isAuthenticated) {
       requireLogin("seat");
@@ -423,9 +370,7 @@ function App() {
       console.log("Booking API:", `${API_URL}/create-booking/`);
 
       if (!booking?.ShowID || !booking?.seatIds?.length) {
-        throw new Error(
-          "ShowID or selected Seat IDs are missing."
-        );
+        throw new Error("ShowID or selected Seat IDs are missing.");
       }
 
       const response = await authorizedFetch(
@@ -447,9 +392,7 @@ function App() {
       console.log("Create booking response:", result);
 
       if (!response.ok || !result.success) {
-        throw new Error(
-          result.message || "Booking creation failed."
-        );
+        throw new Error(result.message || "Booking creation failed.");
       }
 
       const databaseBooking = result.booking;
@@ -460,15 +403,11 @@ function App() {
 
       const updatedBooking = {
         ...booking,
-
         BookingID: databaseBooking.BookingID,
         bookingId: databaseBooking.BookingID,
-
         UserID: databaseBooking.UserID,
         ShowID: databaseBooking.ShowID,
-
         totalAmount: Number(databaseBooking.TotalAmount),
-
         BookingStatus: databaseBooking.BookingStatus,
         PaymentStatus: databaseBooking.PaymentStatus,
 
@@ -488,17 +427,13 @@ function App() {
 
     } catch (error) {
       console.error("Create booking error:", error);
-
       alert(error.message || "Unable to create booking.");
     } finally {
       setProcessing(false);
     }
   };
 
-  // ==========================================
   // CREATE PAYMENT IN DATABASE
-  // ==========================================
-
   const handlePayment = async (paymentDetails) => {
     if (!isAuthenticated) {
       requireLogin("payment");
@@ -537,16 +472,13 @@ function App() {
       const result = await response.json();
 
       if (!response.ok || !result.success) {
-        throw new Error(
-          result.message || "Payment creation failed."
-        );
+        throw new Error(result.message || "Payment creation failed.");
       }
 
       const databasePayment = result.payment;
 
       const updatedPayment = {
         ...paymentDetails,
-
         PaymentID: databasePayment.PaymentID,
         TransactionID: databasePayment.TransactionID,
         PaymentMethod: databasePayment.PaymentMethod,
@@ -566,10 +498,7 @@ function App() {
     }
   };
 
-  // ==========================================
   // VERIFY PAYMENT IN DATABASE
-  // ==========================================
-
   const handlePaymentSuccess = async (verifiedDetails) => {
     if (!isAuthenticated) {
       requireLogin("payment");
@@ -642,10 +571,7 @@ function App() {
       setConfirmedBooking(newBooking);
       setBookingId(newBookingId);
 
-      // ==========================================
       // CREATE SECURE PUBLIC TICKET LINK
-      // ==========================================
-
       let generatedTicketUrl = "";
 
       try {
@@ -675,8 +601,11 @@ function App() {
           );
         }
 
+        // QR CODE URL - MOBILE IP
         generatedTicketUrl =
-          `${FRONTEND_URL}/ticket/${encodeURIComponent(ticketLinkResult.ticketToken)}`;
+          `${FRONTEND_URL}/ticket/${encodeURIComponent(
+            ticketLinkResult.ticketToken
+          )}`;
 
         setTicketUrl(generatedTicketUrl);
 
@@ -688,32 +617,22 @@ function App() {
         );
       }
 
-      // ==========================================
       // MOVIE NAME
-      // ==========================================
-
       const movieName =
         newBooking?.movie?.title ||
         newBooking?.movie?.name ||
         newBooking?.movie ||
         "Selected Movie";
 
-      // ==========================================
       // THEATRE NAME
-      // ==========================================
-
       const theatreName =
         newBooking?.theatre?.name ||
         newBooking?.theatre ||
         "Selected Theatre";
 
-      // ==========================================
       // SAVE BOOKING HISTORY
-      // ==========================================
-
       const savedBooking = {
         ...newBooking,
-
         bookingId: newBookingId,
         movieName,
         theatreName,
@@ -727,10 +646,7 @@ function App() {
 
         localStorage.setItem(
           "aurevixBookings",
-          JSON.stringify([
-            savedBooking,
-            ...oldBookings,
-          ])
+          JSON.stringify([savedBooking, ...oldBookings])
         );
 
       } catch (error) {
@@ -742,17 +658,13 @@ function App() {
 
     } catch (error) {
       console.error("Payment verification error:", error);
-
       alert(error.message || "Payment verification failed.");
     } finally {
       setProcessing(false);
     }
   };
 
-  // ==========================================
   // BACK TO HOME
-  // ==========================================
-
   const handleGoHome = () => {
     setSelectedItem(null);
     setSelectedTheatre(null);
@@ -768,10 +680,7 @@ function App() {
     setCurrentPage("home");
   };
 
-  // ==========================================
   // PUBLIC TICKET PAGE - NO LOGIN REQUIRED
-  // ==========================================
-
   if (currentPage === "public-ticket") {
     if (publicTicketLoading) {
       return (
@@ -843,14 +752,10 @@ function App() {
     );
   }
 
-  // ==========================================
   // NORMAL WEBSITE UI
-  // ==========================================
-
   return (
     <>
       {/* NAVIGATION BUTTONS */}
-
       {currentPage !== "profile" &&
         currentPage !== "movie-management" && (
           <div
@@ -866,7 +771,6 @@ function App() {
             }}
           >
             {/* MOVIE MANAGEMENT - ADMIN ONLY */}
-
             {isAdmin && (
               <button
                 onClick={() => {
@@ -891,7 +795,6 @@ function App() {
             )}
 
             {/* PROFILE BUTTON */}
-
             <button
               onClick={() => requireLogin("profile")}
               style={{
@@ -912,7 +815,6 @@ function App() {
         )}
 
       {/* HOME PAGE */}
-
       {currentPage === "home" && (
         <Home
           onSelectItem={handleSelectMovie}
@@ -923,7 +825,6 @@ function App() {
       )}
 
       {/* DETAILS PAGE */}
-
       {currentPage === "details" && (
         <Details
           item={selectedItem}
@@ -933,7 +834,6 @@ function App() {
       )}
 
       {/* THEATRE PAGE */}
-
       {currentPage === "theater" && isAuthenticated && (
         <Theater
           selectedMovie={selectedItem}
@@ -943,7 +843,6 @@ function App() {
       )}
 
       {/* SHOW PAGE */}
-
       {currentPage === "show" && isAuthenticated && (
         <Show
           selectedMovie={selectedItem}
@@ -954,7 +853,6 @@ function App() {
       )}
 
       {/* SEAT PAGE */}
-
       {currentPage === "seat" && isAuthenticated && (
         <Seat
           selectedBooking={selectedShow}
@@ -964,7 +862,6 @@ function App() {
       )}
 
       {/* PAYMENT PAGE */}
-
       {currentPage === "payment" && isAuthenticated && (
         <Payment
           booking={selectedShow}
@@ -974,7 +871,6 @@ function App() {
       )}
 
       {/* PIN CODE PAGE */}
-
       {currentPage === "pincode" && isAuthenticated && (
         <PinCode
           booking={pendingPayment}
@@ -984,7 +880,6 @@ function App() {
       )}
 
       {/* CONFIRMATION PAGE */}
-
       {currentPage === "confirmation" && isAuthenticated && (
         <Confirmation
           booking={confirmedBooking}
@@ -995,7 +890,6 @@ function App() {
       )}
 
       {/* NORMAL TICKET PAGE */}
-
       {currentPage === "ticket" && isAuthenticated && (
         <Ticket
           booking={confirmedBooking}
@@ -1007,8 +901,7 @@ function App() {
         />
       )}
 
-      {/* PROFILE PAGE - CONNECTED TO ACTUAL LOGIN USER */}
-
+      {/* PROFILE PAGE */}
       {currentPage === "profile" && isAuthenticated && (
         <Profile
           user={authUser}
@@ -1019,7 +912,6 @@ function App() {
       )}
 
       {/* MOVIE MANAGEMENT PAGE - ADMIN ONLY */}
-
       {currentPage === "movie-management" && isAdmin && (
         <MovieManagement
           onBack={handleGoHome}

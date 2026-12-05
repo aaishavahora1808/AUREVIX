@@ -8,7 +8,7 @@ const TEXT = "#F7F3E9";
 const MUTED = "#B9C2D7";
 
 // IMPORTANT: Use laptop LAN IP, not localhost
-const API_URL = "http://10.45.54.116:8000/api";
+const API_URL = "http://127.0.0.1:8000/api";
 const REFRESH_API_URL = `${API_URL}/token/refresh/`;
 
 // ==========================================

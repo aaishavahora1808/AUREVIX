@@ -7,7 +7,8 @@ const CARD = "#18233A";
 const TEXT = "#F7F3E9";
 const MUTED = "#B9C2D7";
 
-const API_URL = "http://10.45.54.116:8000/api";
+// LOCAL DJANGO BACKEND API
+const API_URL = "http://127.0.0.1:8000/api";
 
 const getValue = (obj, keys) => {
   for (const key of keys) {
@@ -32,7 +33,7 @@ const getAccessToken = () =>
   localStorage.getItem("aurevixAccess");
 
 async function profileRequest(method = "GET", body = null) {
-  const token = getAccessToken();
+  let token = getAccessToken();
 
   if (!token) {
     throw new Error("Login session not found. Please login again.");
@@ -50,7 +51,14 @@ async function profileRequest(method = "GET", body = null) {
     options.body = JSON.stringify(body);
   }
 
-  let response = await fetch(`${API_URL}/profile/`, options);
+  let response;
+
+  try {
+    response = await fetch(`${API_URL}/profile/`, options);
+  } catch (error) {
+    console.error("Profile connection error:", error);
+    throw new Error("Backend connection failed. Please check Django server.");
+  }
 
   if (response.status === 401) {
     const refreshToken =
@@ -61,11 +69,17 @@ async function profileRequest(method = "GET", body = null) {
       throw new Error("Session expired. Please login again.");
     }
 
-    const refreshResponse = await fetch(`${API_URL}/token/refresh/`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ refresh: refreshToken }),
-    });
+    let refreshResponse;
+
+    try {
+      refreshResponse = await fetch(`${API_URL}/token/refresh/`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ refresh: refreshToken }),
+      });
+    } catch (error) {
+      throw new Error("Backend connection failed during token refresh.");
+    }
 
     const refreshData = await refreshResponse.json();
 
@@ -73,11 +87,18 @@ async function profileRequest(method = "GET", body = null) {
       throw new Error("Session expired. Please login again.");
     }
 
-    localStorage.setItem("aurevixAccessToken", refreshData.access);
-    localStorage.setItem("aurevixAccess", refreshData.access);
+    token = refreshData.access;
 
-    options.headers.Authorization = `Bearer ${refreshData.access}`;
-    response = await fetch(`${API_URL}/profile/`, options);
+    localStorage.setItem("aurevixAccessToken", token);
+    localStorage.setItem("aurevixAccess", token);
+
+    options.headers.Authorization = `Bearer ${token}`;
+
+    try {
+      response = await fetch(`${API_URL}/profile/`, options);
+    } catch (error) {
+      throw new Error("Backend connection failed. Please try again.");
+    }
   }
 
   const result = await response.json();
@@ -114,8 +135,12 @@ function Profile({ user: authUser, onBack, onLogout, onUserUpdate }) {
 
         const updated = normalizeUser(data);
         setUser(updated);
-        onUserUpdate?.({ ...authUser, ...data });
-        localStorage.setItem("aurevixUser", JSON.stringify({ ...authUser, ...data }));
+
+        const appUser = { ...authUser, ...data };
+
+        onUserUpdate?.(appUser);
+
+        localStorage.setItem("aurevixUser", JSON.stringify(appUser));
       } catch (error) {
         console.error("Profile fetch error:", error);
         if (mounted) setMessage(error.message);
@@ -210,7 +235,11 @@ function Profile({ user: authUser, onBack, onLogout, onUserUpdate }) {
       return;
     }
 
-    if (name.trim().length > 100 || email.trim().length > 100 || phone.trim().length > 15) {
+    if (
+      name.trim().length > 100 ||
+      email.trim().length > 100 ||
+      phone.trim().length > 15
+    ) {
       setMessage("Name and email must be within 100 characters and phone within 15 characters.");
       return;
     }
