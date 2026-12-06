@@ -7,9 +7,24 @@ const CARD = "#18233A";
 const TEXT = "#F7F3E9";
 const MUTED = "#B9C2D7";
 
-// IMPORTANT: Use laptop LAN IP, not localhost
 const API_URL = "http://127.0.0.1:8000/api";
 const REFRESH_API_URL = `${API_URL}/token/refresh/`;
+
+// ==========================================
+// SAFE JSON RESPONSE
+// ==========================================
+
+const readJsonResponse = async (response) => {
+  const responseText = await response.text();
+
+  try {
+    return JSON.parse(responseText);
+  } catch {
+    throw new Error(
+      `Server returned HTML instead of JSON. HTTP Status: ${response.status}. Please check the Django API URL.`
+    );
+  }
+};
 
 // ==========================================
 // AUTOMATIC JWT TOKEN REFRESH
@@ -58,7 +73,7 @@ const authorizedFetch = async (url, options = {}) => {
         }),
       });
 
-      const refreshData = await refreshResponse.json();
+      const refreshData = await readJsonResponse(refreshResponse);
 
       if (!refreshResponse.ok || !refreshData.access) {
         throw new Error("Token refresh failed. Please login again.");
@@ -90,7 +105,6 @@ const authorizedFetch = async (url, options = {}) => {
   return response;
 };
 
-
 // ==========================================
 // SEAT COMPONENT
 // ==========================================
@@ -113,6 +127,10 @@ function Seat({ selectedBooking, onBack, onContinue }) {
     selectedBooking?.showId ||
     selectedBooking?.show_id;
 
+  // DEBUGGING
+  console.log("SELECTED BOOKING:", selectedBooking);
+  console.log("SHOW ID:", showId);
+
   // ==========================================
   // FETCH SEATS FROM DJANGO
   // ==========================================
@@ -121,6 +139,7 @@ function Seat({ selectedBooking, onBack, onContinue }) {
     if (!showId) {
       setError("Show ID not found. Please select a show again.");
       setLoading(false);
+      console.error("SHOW ID IS MISSING:", selectedBooking);
       return;
     }
 
@@ -133,18 +152,24 @@ function Seat({ selectedBooking, onBack, onContinue }) {
         setError("");
         setSelectedSeats([]);
 
-        const response = await authorizedFetch(
-          `${API_URL}/seats/?show_id=${encodeURIComponent(showId)}`,
-          {
-            method: "GET",
-            signal: controller.signal,
-          }
-        );
+        const seatsApiUrl =
+          `${API_URL}/seats/?show_id=${encodeURIComponent(showId)}`;
 
-        const result = await response.json();
+        console.log("SEATS API URL:", seatsApiUrl);
+
+        const response = await authorizedFetch(seatsApiUrl, {
+          method: "GET",
+          signal: controller.signal,
+        });
+
+        const result = await readJsonResponse(response);
+
+        console.log("SEATS API RESPONSE:", result);
 
         if (!response.ok || !result.success) {
-          throw new Error(result.message || "Unable to fetch seats.");
+          throw new Error(
+            result.message || `Unable to fetch seats. HTTP ${response.status}`
+          );
         }
 
         if (isActive) {
@@ -245,7 +270,6 @@ function Seat({ selectedBooking, onBack, onContinue }) {
     try {
       setContinuing(true);
 
-      // Wait for the parent booking function
       await onContinue(bookingData);
 
     } catch (err) {
@@ -640,7 +664,6 @@ function Seat({ selectedBooking, onBack, onContinue }) {
     </div>
   );
 }
-
 
 // ==========================================
 // STYLES

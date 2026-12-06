@@ -13,15 +13,17 @@ import Ticket from "./components/ticket";
 import Profile from "./components/profile";
 import MovieManagement from "./components/movie-management";
 
-// API URL - LOCAL DJANGO BACKEND
-const API_URL = "http://localhost:8000/api";
+// AUREVIX BACKEND URL - AUTOMATIC HOST DETECTION
+const BACKEND_HOST = window.location.hostname;
+
+const API_URL = `http://${BACKEND_HOST}:8000/api`;
 const REFRESH_API_URL = `${API_URL}/token/refresh/`;
 
 // PUBLIC API URL - FOR MOBILE QR TICKET
-const PUBLIC_API_URL = "http://192.168.0.112:8000/api";
+const PUBLIC_API_URL = API_URL;
 
 // FRONTEND URL - FOR MOBILE QR SCAN
-const FRONTEND_URL = "http://192.168.0.112:5173";
+const FRONTEND_URL = "http://10.45.54.52:5173";
 
 // PUBLIC TICKET TOKEN FROM URL
 const getPublicTicketToken = () => {
@@ -33,6 +35,21 @@ const getPublicTicketToken = () => {
     return decodeURIComponent(match[1]);
   } catch {
     return null;
+  }
+};
+
+// READ API RESPONSE SAFELY
+const readApiResponse = async (response) => {
+  const responseText = await response.text();
+
+  try {
+    return JSON.parse(responseText);
+  } catch {
+    console.error("Invalid API response:", responseText);
+
+    throw new Error(
+      `Server returned HTML instead of JSON. HTTP Status: ${response.status}. Please check the Django API URL.`
+    );
   }
 };
 
@@ -90,7 +107,7 @@ const authorizedFetch = async (url, options = {}) => {
         }),
       });
 
-      const refreshData = await refreshResponse.json();
+      const refreshData = await readApiResponse(refreshResponse);
 
       if (!refreshResponse.ok || !refreshData.access) {
         throw new Error("Token refresh failed. Please login again.");
@@ -202,12 +219,11 @@ function App() {
         setPublicTicketLoading(true);
         setPublicTicketError("");
 
-        // MOBILE QR TICKET API
         const response = await fetch(
-          `${PUBLIC_API_URL}/public-ticket/${encodeURIComponent(publicTicketToken)}/`
+          `${PUBLIC_API_URL}/tickets/public/${encodeURIComponent(publicTicketToken)}/`
         );
 
-        const result = await response.json();
+        const result = await readApiResponse(response);
 
         if (!response.ok || !result.success || !result.booking) {
           throw new Error(result.message || "Unable to load ticket.");
@@ -386,7 +402,7 @@ function App() {
         }
       );
 
-      const result = await response.json();
+      const result = await readApiResponse(response);
 
       console.log("Create booking response:", result);
 
@@ -455,7 +471,7 @@ function App() {
       }
 
       const response = await authorizedFetch(
-        `${API_URL}/create-payment/`,
+        `${API_URL}/payments/create/`,
         {
           method: "POST",
           headers: {
@@ -468,7 +484,7 @@ function App() {
         }
       );
 
-      const result = await response.json();
+      const result = await readApiResponse(response);
 
       if (!response.ok || !result.success) {
         throw new Error(result.message || "Payment creation failed.");
@@ -520,7 +536,7 @@ function App() {
       }
 
       const response = await authorizedFetch(
-        `${API_URL}/verify-payment/`,
+        `${API_URL}/payments/verify/`,
         {
           method: "POST",
           headers: {
@@ -533,7 +549,7 @@ function App() {
         }
       );
 
-      const result = await response.json();
+      const result = await readApiResponse(response);
 
       if (!response.ok || !result.success) {
         throw new Error(
@@ -575,7 +591,7 @@ function App() {
 
       try {
         const ticketLinkResponse = await authorizedFetch(
-          `${API_URL}/create-ticket-link/`,
+          `${API_URL}/tickets/create-link/`,
           {
             method: "POST",
             headers: {
@@ -587,7 +603,7 @@ function App() {
           }
         );
 
-        const ticketLinkResult = await ticketLinkResponse.json();
+        const ticketLinkResult = await readApiResponse(ticketLinkResponse);
 
         if (
           !ticketLinkResponse.ok ||
@@ -600,7 +616,7 @@ function App() {
           );
         }
 
-        // QR CODE URL - MOBILE IP
+        // QR CODE URL - MOBILE NETWORK ADDRESS
         generatedTicketUrl =
           `${FRONTEND_URL}/ticket/${encodeURIComponent(
             ticketLinkResult.ticketToken

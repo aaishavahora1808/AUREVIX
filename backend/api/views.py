@@ -45,6 +45,7 @@ from .models import (
 class IsAdmin(BasePermission):
 
     def has_permission(self, request, view):
+
         return (
             request.user
             and request.user.is_authenticated
@@ -131,19 +132,29 @@ def register(request):
 
     if serializer.is_valid():
 
-        user = serializer.save(Role='User')
+        try:
 
-        return Response({
-            'success': True,
-            'message': 'Account created successfully!',
-            'user': {
-                'UserID': user.UserID,
-                'FullName': user.FullName,
-                'Email': user.Email,
-                'Phone': user.Phone,
-                'Role': user.Role
-            }
-        }, status=status.HTTP_201_CREATED)
+            user = serializer.save(Role='User')
+
+            return Response({
+                'success': True,
+                'message': 'Account created successfully!',
+                'user': {
+                    'UserID': user.UserID,
+                    'FullName': user.FullName,
+                    'Email': user.Email,
+                    'Phone': user.Phone,
+                    'Role': user.Role
+                }
+            }, status=status.HTTP_201_CREATED)
+
+        except Exception as e:
+
+            return Response({
+                'success': False,
+                'message': 'Unable to create account.',
+                'error': str(e)
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
     return Response({
         'success': False,
@@ -158,25 +169,58 @@ def register(request):
 @api_view(['POST'])
 def login(request):
 
-    email = request.data.get('Email')
-    password = request.data.get('Password')
+    email = request.data.get('Email') or request.data.get('email')
+    password = request.data.get('Password') or request.data.get('password')
 
     if not email or not password:
+
         return Response({
             'success': False,
             'message': 'Email and Password are required.'
         }, status=status.HTTP_400_BAD_REQUEST)
 
+    email = str(email).strip()
+
     try:
+
         user = User.objects.get(Email__iexact=email)
 
     except User.DoesNotExist:
+
         return Response({
             'success': False,
             'message': 'Invalid email or password.'
         }, status=status.HTTP_401_UNAUTHORIZED)
 
-    if check_password(password, user.Password):
+    except User.MultipleObjectsReturned:
+
+        return Response({
+            'success': False,
+            'message': 'Multiple accounts found with this email. Please contact the administrator.'
+        }, status=status.HTTP_409_CONFLICT)
+
+    try:
+
+        password_is_valid = check_password(
+            str(password),
+            user.Password
+        )
+
+    except (TypeError, ValueError):
+
+        password_is_valid = False
+
+    if not password_is_valid:
+
+        return Response({
+            'success': False,
+            'message': 'Invalid email or password.'
+        }, status=status.HTTP_401_UNAUTHORIZED)
+
+    try:
+
+        # Create refresh token manually because AUREVIX
+        # uses its own User model with UserID as primary key.
 
         refresh = RefreshToken()
 
@@ -202,10 +246,13 @@ def login(request):
             }
         }, status=status.HTTP_200_OK)
 
-    return Response({
-        'success': False,
-        'message': 'Invalid email or password.'
-    }, status=status.HTTP_401_UNAUTHORIZED)
+    except Exception as e:
+
+        return Response({
+            'success': False,
+            'message': 'Unable to generate login token.',
+            'error': str(e)
+        }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
 # ==========================================
@@ -225,12 +272,14 @@ def profile(request):
         phone = request.data.get('Phone', user.Phone)
 
         if not full_name or not str(full_name).strip():
+
             return Response({
                 'success': False,
                 'message': 'Full name is required.'
             }, status=status.HTTP_400_BAD_REQUEST)
 
         if not email or not str(email).strip():
+
             return Response({
                 'success': False,
                 'message': 'Email is required.'
@@ -332,6 +381,7 @@ def validate_movie_details(data, existing_movie=None):
         )
 
     else:
+
         default_year = ''
 
     year = data.get(
@@ -406,8 +456,7 @@ def validate_movie_details(data, existing_movie=None):
             'message': 'Poster URL cannot exceed 255 characters.'
         }
 
-    # Keep the existing exact release date when the year
-    # has not changed during movie editing.
+    # Preserve the existing release date when year is unchanged.
 
     if (
         existing_movie
@@ -650,9 +699,7 @@ def normalize_movie_title(title):
     return title
 
 
-# IMPORTANT:
 # Avatar and Avatar: The Way of Water are separate movies.
-# Do not combine their aliases.
 
 POSTER_TITLE_GROUPS = [
 
@@ -808,6 +855,7 @@ def get_poster_item_details(item):
     item_id = item.get('id')
 
     if not imdb_id and isinstance(item_id, str):
+
         if re.fullmatch(r'tt\d+', item_id):
             imdb_id = item_id
 
@@ -958,7 +1006,6 @@ def search_movie_poster(movie):
                     'q': search_term
                 }
 
-                # Only /search accepts the type parameter.
                 if endpoint == 'https://api.streamx.qzz.io/search':
                     params['type'] = search_type
 
@@ -1047,6 +1094,7 @@ def search_movie_poster(movie):
                 ValueError,
                 TypeError
             ):
+
                 continue
 
     return None
@@ -1183,6 +1231,7 @@ def select_theatre(request):
         }, status=status.HTTP_400_BAD_REQUEST)
 
     try:
+
         theatre = Theatre.objects.get(TheatreID=theatre_id)
 
     except Theatre.DoesNotExist:
@@ -1242,6 +1291,7 @@ def shows(request):
         }, status=status.HTTP_400_BAD_REQUEST)
 
     try:
+
         theatre = Theatre.objects.get(TheatreID=theatre_id)
 
     except Theatre.DoesNotExist:
@@ -1252,6 +1302,7 @@ def shows(request):
         }, status=status.HTTP_404_NOT_FOUND)
 
     try:
+
         movie = Movie.objects.get(MovieName__iexact=movie_name)
 
     except Movie.DoesNotExist:
@@ -1265,7 +1316,10 @@ def shows(request):
         Movie=movie,
         Screen__Theatre=theatre,
         ShowDate=show_date
-    ).select_related('Screen', 'Movie').order_by('ShowTime')
+    ).select_related(
+        'Screen',
+        'Movie'
+    ).order_by('ShowTime')
 
     data = []
 
@@ -1281,8 +1335,10 @@ def shows(request):
             'ScreenName': show.Screen.ScreenName,
             'ShowDate': str(show.ShowDate),
             'ShowTime': show.ShowTime.strftime('%H:%M'),
-            'TicketPrice': str(show.TicketPrice)
+            'TicketPrice': (
+                str(show.TicketPrice)
                 if show.TicketPrice is not None else None
+            )
         })
 
     return Response({
@@ -1309,6 +1365,7 @@ def seats(request):
         }, status=status.HTTP_400_BAD_REQUEST)
 
     try:
+
         show = Show.objects.select_related('Screen').get(
             ShowID=show_id
         )
@@ -1343,8 +1400,10 @@ def seats(request):
             'ScreenID': seat.Screen_id,
             'SeatNumber': seat.SeatNumber,
             'SeatType': seat.SeatType,
-            'Price': str(seat.Price)
-                if seat.Price is not None else '0',
+            'Price': (
+                str(seat.Price)
+                if seat.Price is not None else '0'
+            ),
             'IsBooked': seat.SeatID in booked_seat_ids
         })
 
@@ -1423,10 +1482,14 @@ def create_booking(request):
             ).filter(
                 Q(
                     Booking__BookingStatus__in=[
-                        'Confirmed', 'Booked'
+                        'Confirmed',
+                        'Booked'
                     ],
                     Booking__PaymentStatus__in=[
-                        'Paid', 'Success', 'Successful', 'Completed'
+                        'Paid',
+                        'Success',
+                        'Successful',
+                        'Completed'
                     ]
                 ) |
                 Q(
@@ -1559,7 +1622,10 @@ def create_payment(request):
             )
 
             if booking.PaymentStatus in [
-                'Paid', 'Success', 'Successful', 'Completed'
+                'Paid',
+                'Success',
+                'Successful',
+                'Completed'
             ]:
 
                 return Response({
@@ -1895,7 +1961,10 @@ def create_ticket_link(request):
         if (
             booking.BookingStatus != 'Confirmed'
             or booking.PaymentStatus not in [
-                'Paid', 'Success', 'Successful', 'Completed'
+                'Paid',
+                'Success',
+                'Successful',
+                'Completed'
             ]
         ):
 
@@ -1966,7 +2035,10 @@ def public_ticket(request, token):
         if (
             booking.BookingStatus != 'Confirmed'
             or booking.PaymentStatus not in [
-                'Paid', 'Success', 'Successful', 'Completed'
+                'Paid',
+                'Success',
+                'Successful',
+                'Completed'
             ]
         ):
 
@@ -1987,7 +2059,10 @@ def public_ticket(request, token):
         payment = Payment.objects.filter(
             Booking=booking,
             PaymentStatus__in=[
-                'Success', 'Paid', 'Successful', 'Completed'
+                'Success',
+                'Paid',
+                'Successful',
+                'Completed'
             ]
         ).order_by('-PaymentID').first()
 

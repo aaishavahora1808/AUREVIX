@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from "react";
 
-const API_URL = "https://aurevix-backend-h7pc.onrender.com/api";
+const API_URL = `http://${window.location.hostname}:8000/api`;
 const GOLD = "#E8C879";
 const BLACK = "#10182B";
 const TEXT = "#F7F3E9";

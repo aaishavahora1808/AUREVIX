@@ -7,10 +7,9 @@ const CARD = "#18233A";
 const TEXT = "#F7F3E9";
 const MUTED = "#B9C2D7";
 
-const API_URL = "http://127.0.0.1:8000/api/shows/";
+const API_URL = "http://10.45.54.52:8000/api/shows/";
 const REFRESH_API_URL = "http://127.0.0.1:8000/api/token/refresh/";
 
-// AUTOMATIC JWT TOKEN REFRESH
 const authorizedFetch = async (url, options = {}) => {
   let accessToken =
     localStorage.getItem("aurevixAccessToken") ||
@@ -34,16 +33,13 @@ const authorizedFetch = async (url, options = {}) => {
     });
   };
 
-  // FIRST API REQUEST
   let response = await makeRequest(accessToken);
 
-  // IF ACCESS TOKEN EXPIRED
   if (response.status === 401) {
     if (!refreshToken) {
       throw new Error("Session expired. Please login again.");
     }
 
-    // GET NEW ACCESS TOKEN
     const refreshResponse = await fetch(REFRESH_API_URL, {
       method: "POST",
       headers: {
@@ -55,7 +51,7 @@ const authorizedFetch = async (url, options = {}) => {
       signal: options.signal,
     });
 
-    let refreshData;
+    let refreshData = {};
 
     try {
       refreshData = await refreshResponse.json();
@@ -63,7 +59,6 @@ const authorizedFetch = async (url, options = {}) => {
       refreshData = {};
     }
 
-    // REFRESH TOKEN INVALID OR EXPIRED
     if (!refreshResponse.ok || !refreshData.access) {
       localStorage.removeItem("aurevixAccessToken");
       localStorage.removeItem("aurevixAccess");
@@ -74,13 +69,11 @@ const authorizedFetch = async (url, options = {}) => {
       throw new Error("Session expired. Please login again.");
     }
 
-    // SAVE NEW ACCESS TOKEN
     accessToken = refreshData.access;
 
     localStorage.setItem("aurevixAccessToken", accessToken);
     localStorage.setItem("aurevixAccess", accessToken);
 
-    // RETRY ORIGINAL REQUEST
     response = await makeRequest(accessToken);
   }
 
@@ -106,7 +99,7 @@ const formatDate = (date) =>
 const formatTime = (time) => {
   if (!time) return "";
 
-  const [hours, minutes] = time.split(":");
+  const [hours, minutes] = String(time).split(":");
   const hour = Number(hours);
 
   const period = hour >= 12 ? "PM" : "AM";
@@ -126,6 +119,7 @@ export default function Show({
 
   const lastDate = new Date(today);
   lastDate.setDate(lastDate.getDate() + 6);
+
   const maxDate = getLocalDate(lastDate);
 
   const [selectedDate, setSelectedDate] = useState(todayString);
@@ -143,7 +137,16 @@ export default function Show({
         selectedMovie?.name ||
         selectedMovie?.movieName ||
         selectedMovie?.MovieName ||
-        "Selected Movie";
+        "";
+
+  const movieId =
+    typeof selectedMovie === "object" && selectedMovie
+      ? selectedMovie?.MovieID ??
+        selectedMovie?.movieId ??
+        selectedMovie?.id ??
+        selectedMovie?.movie_id ??
+        null
+      : null;
 
   const theatreName =
     selectedTheatre?.name ||
@@ -161,11 +164,8 @@ export default function Show({
     selectedTheatre?.City ||
     "";
 
-  const dateObject = new Date(
-    `${selectedDate}T00:00:00`
-  );
+  const dateObject = new Date(`${selectedDate}T00:00:00`);
 
-  // FETCH SHOWS FROM DJANGO API
   useEffect(() => {
     const controller = new AbortController();
     let isActive = true;
@@ -174,6 +174,7 @@ export default function Show({
       if (!theatreId || !movieTitle || !selectedDate) {
         setShows([]);
         setError("Movie or theatre information is missing.");
+        setLoading(false);
         return;
       }
 
@@ -190,6 +191,10 @@ export default function Show({
           date: selectedDate,
         });
 
+        if (movieId !== null && movieId !== undefined) {
+          params.set("movie_id", String(movieId));
+        }
+
         const response = await authorizedFetch(
           `${API_URL}?${params.toString()}`,
           {
@@ -198,15 +203,15 @@ export default function Show({
           }
         );
 
-        let result;
+        let result = {};
 
         try {
           result = await response.json();
         } catch {
-          result = {};
+          throw new Error("Invalid response received from server.");
         }
 
-        if (!response.ok || !result.success) {
+        if (!response.ok) {
           throw new Error(
             result.message ||
             result.detail ||
@@ -214,24 +219,39 @@ export default function Show({
           );
         }
 
-        if (isActive) {
-          setShows(result.shows || []);
-
-          if (!result.shows || result.shows.length === 0) {
-            setError("No shows available for this date.");
-          }
+        if (result.success === false) {
+          throw new Error(
+            result.message ||
+            "Unable to load show timings."
+          );
         }
 
+        const availableShows = Array.isArray(result)
+          ? result
+          : Array.isArray(result.shows)
+          ? result.shows
+          : Array.isArray(result.results)
+          ? result.results
+          : [];
+
+        if (isActive) {
+          setShows(availableShows);
+
+          if (availableShows.length === 0) {
+            setError(
+              "No shows available for this movie, theatre and date. Please check Show Management."
+            );
+          }
+        }
       } catch (err) {
         if (isActive && err.name !== "AbortError") {
           console.error("Shows API Error:", err);
 
           setShows([]);
           setError(
-            err.message || "Unable to connect to the server."
+            err.message || "Unable to connect to AUREVIX server."
           );
         }
-
       } finally {
         if (isActive) {
           setLoading(false);
@@ -245,15 +265,13 @@ export default function Show({
       isActive = false;
       controller.abort();
     };
-  }, [theatreId, movieTitle, selectedDate]);
+  }, [theatreId, movieTitle, movieId, selectedDate]);
 
-  // SELECT SHOW
   const handleSelectShow = (show) => {
     setSelectedShow(show);
-    setSelectedTime(show.ShowTime);
+    setSelectedTime(show.ShowTime || show.show_time || show.time || "");
   };
 
-  // CONTINUE BOOKING
   const continueBooking = () => {
     if (!selectedShow) {
       alert("Please select a show time first.");
@@ -262,24 +280,41 @@ export default function Show({
 
     const booking = {
       movie: selectedMovie,
+      movieId: movieId,
+      movieName: movieTitle,
+
       theatre: selectedTheatre,
+      theatreId: theatreId,
 
       date: selectedDate,
       day: formatDate(dateObject),
 
       time: selectedTime,
-      showId: selectedShow.ShowID,
-      screenId: selectedShow.ScreenID,
-      screenName: selectedShow.ScreenName,
-      ticketPrice: selectedShow.TicketPrice,
+
+      showId:
+        selectedShow.ShowID ??
+        selectedShow.show_id ??
+        selectedShow.id,
+
+      screenId:
+        selectedShow.ScreenID ??
+        selectedShow.screen_id,
+
+      screenName:
+        selectedShow.ScreenName ??
+        selectedShow.screen_name ??
+        "",
+
+      ticketPrice:
+        selectedShow.TicketPrice ??
+        selectedShow.ticket_price ??
+        0,
     };
 
     if (onContinue) {
       onContinue(booking);
     } else {
-      alert(
-        "Show selected. Seat availability page will be connected next."
-      );
+      alert("Show selected. Seat availability page will be connected next.");
     }
   };
 
@@ -287,21 +322,14 @@ export default function Show({
     <div style={styles.page}>
       <div style={styles.container}>
 
-        {/* AUREVIX LOGO AND BACK BUTTON */}
         <div style={styles.topBar}>
-          <h2 style={styles.logo}>
-            AUREVIX
-          </h2>
+          <h2 style={styles.logo}>AUREVIX</h2>
 
-          <button
-            onClick={onBack}
-            style={styles.backButton}
-          >
+          <button onClick={onBack} style={styles.backButton}>
             ← Back to Theatres
           </button>
         </div>
 
-        {/* HEADER */}
         <header style={styles.header}>
           <div style={styles.eyebrow}>
             AUREVIX • SHOW SELECTION
@@ -316,11 +344,8 @@ export default function Show({
           </p>
         </header>
 
-        {/* MOVIE PANEL */}
         <section style={styles.moviePanel}>
-          <div style={styles.movieIcon}>
-            ▶
-          </div>
+          <div style={styles.movieIcon}>▶</div>
 
           <div>
             <div style={styles.smallLabel}>
@@ -328,7 +353,7 @@ export default function Show({
             </div>
 
             <h2 style={styles.movieName}>
-              {movieTitle}
+              {movieTitle || "Selected Movie"}
             </h2>
 
             <p style={styles.theatreText}>
@@ -338,7 +363,6 @@ export default function Show({
           </div>
         </section>
 
-        {/* DATE SELECTION */}
         <section style={styles.section}>
           <div style={styles.sectionTitle}>
             01 / SELECT DATE
@@ -362,7 +386,6 @@ export default function Show({
           </div>
         </section>
 
-        {/* SHOW TIME SELECTION */}
         <section style={styles.section}>
           <div style={styles.sectionTitle}>
             02 / SELECT SHOW TIME
@@ -386,35 +409,65 @@ export default function Show({
 
           {!loading && shows.length > 0 && (
             <div style={styles.timeGrid}>
-              {shows.map((show) => (
-                <button
-                  key={show.ShowID}
-                  onClick={() => handleSelectShow(show)}
-                  style={{
-                    ...styles.timeButton,
-                    ...(selectedShow?.ShowID === show.ShowID
-                      ? styles.timeButtonActive
-                      : {}),
-                  }}
-                >
-                  <span>
-                    {formatTime(show.ShowTime)}
-                  </span>
+              {shows.map((show, index) => {
+                const showId =
+                  show.ShowID ??
+                  show.show_id ??
+                  show.id ??
+                  index;
 
-                  <span style={styles.screenText}>
-                    {show.ScreenName}
-                  </span>
+                const showTime =
+                  show.ShowTime ||
+                  show.show_time ||
+                  show.time ||
+                  "";
 
-                  <span style={styles.priceText}>
-                    ₹{show.TicketPrice}
-                  </span>
-                </button>
-              ))}
+                const screenName =
+                  show.ScreenName ||
+                  show.screen_name ||
+                  "Screen";
+
+                const ticketPrice =
+                  show.TicketPrice ??
+                  show.ticket_price ??
+                  0;
+
+                const isSelected =
+                  selectedShow &&
+                  (selectedShow.ShowID ??
+                    selectedShow.show_id ??
+                    selectedShow.id) ===
+                    (show.ShowID ??
+                      show.show_id ??
+                      show.id);
+
+                return (
+                  <button
+                    key={showId}
+                    onClick={() => handleSelectShow(show)}
+                    style={{
+                      ...styles.timeButton,
+                      ...(isSelected
+                        ? styles.timeButtonActive
+                        : {}),
+                    }}
+                  >
+                    <span>{formatTime(showTime)}</span>
+
+                    <span style={styles.screenText}>
+                      {screenName}
+                    </span>
+
+                    <span style={styles.priceText}>
+                      ₹{ticketPrice}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           )}
         </section>
 
-        {/* SELECTED SHOW SUMMARY */}
         {selectedShow && (
           <div style={styles.selectedSummary}>
             <div>
@@ -427,32 +480,31 @@ export default function Show({
               </strong>
 
               <p style={styles.summaryDetail}>
-                {selectedShow.ScreenName} • ₹{selectedShow.TicketPrice}
+                {selectedShow.ScreenName ||
+                  selectedShow.screen_name ||
+                  "Screen"}
+                {" • ₹"}
+                {selectedShow.TicketPrice ??
+                  selectedShow.ticket_price ??
+                  0}
               </p>
             </div>
 
-            <span style={styles.checkMark}>
-              ✓
-            </span>
+            <span style={styles.checkMark}>✓</span>
           </div>
         )}
 
-        {/* CONTINUE BUTTON */}
         <button
           onClick={continueBooking}
           disabled={!selectedShow}
           style={{
             ...styles.continueButton,
             opacity: selectedShow ? 1 : 0.5,
-            cursor: selectedShow
-              ? "pointer"
-              : "not-allowed",
+            cursor: selectedShow ? "pointer" : "not-allowed",
           }}
         >
           Continue
-          <span style={{ marginLeft: 8 }}>
-            →
-          </span>
+          <span style={{ marginLeft: 8 }}>→</span>
         </button>
 
         <p style={styles.demoNote}>
@@ -614,8 +666,7 @@ const styles = {
 
   timeGrid: {
     display: "grid",
-    gridTemplateColumns:
-      "repeat(auto-fit, minmax(125px, 1fr))",
+    gridTemplateColumns: "repeat(auto-fit, minmax(125px, 1fr))",
     gap: 12,
   },
 
