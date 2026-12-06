@@ -1,9 +1,13 @@
 
 from django.urls import path
 from . import views
+from . import db_check
 from rest_framework_simplejwt.views import TokenRefreshView
 
 urlpatterns = [
+
+    # DATABASE CHECK
+    path('db-check/', db_check.database_check, name='db_check'),
 
     # HOME
     path('', views.home, name='home'),
