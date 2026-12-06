@@ -1,10 +1,15 @@
 
+import requests
+import re
+import unicodedata
+from urllib.parse import quote
+
 from django.http import JsonResponse
 from django.contrib.auth.hashers import check_password
 from django.utils import timezone
 from django.shortcuts import get_object_or_404
 from django.core import signing
-from datetime import timedelta
+from datetime import date, timedelta
 import uuid
 
 from django.db import transaction
@@ -56,6 +61,63 @@ def home(request):
     return JsonResponse({
         'message': 'AUREVIX API is working!'
     })
+
+
+# ==========================================
+# MOVIE DATA HELPER
+# ==========================================
+
+def movie_management_data(movie):
+
+    return {
+        'MovieID': movie.MovieID,
+        'MovieName': movie.MovieName,
+        'Category': movie.Category,
+        'Genre': movie.Genre,
+        'Duration': movie.Duration,
+        'ReleaseDate': (
+            movie.ReleaseDate.strftime('%Y-%m-%d')
+            if movie.ReleaseDate else None
+        ),
+        'Year': (
+            str(movie.ReleaseDate.year)
+            if movie.ReleaseDate else ''
+        ),
+        'Language': movie.Language,
+        'Poster': movie.Poster,
+        'Description': movie.Description
+    }
+
+
+# ==========================================
+# PUBLIC MOVIES API - HOMEPAGE
+# ==========================================
+
+@api_view(['GET'])
+def public_movies(request):
+
+    try:
+
+        movie_list = Movie.objects.all().order_by('MovieID')
+
+        data = [
+            movie_management_data(movie)
+            for movie in movie_list
+        ]
+
+        return Response({
+            'success': True,
+            'count': len(data),
+            'movies': data
+        }, status=status.HTTP_200_OK)
+
+    except Exception as e:
+
+        return Response({
+            'success': False,
+            'message': 'Unable to fetch movies.',
+            'error': str(e)
+        }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
 # ==========================================
@@ -156,23 +218,11 @@ def profile(request):
 
     user = request.user
 
-    # UPDATE PROFILE
     if request.method in ['PUT', 'PATCH']:
 
-        full_name = request.data.get(
-            'FullName',
-            user.FullName
-        )
-
-        email = request.data.get(
-            'Email',
-            user.Email
-        )
-
-        phone = request.data.get(
-            'Phone',
-            user.Phone
-        )
+        full_name = request.data.get('FullName', user.FullName)
+        email = request.data.get('Email', user.Email)
+        phone = request.data.get('Phone', user.Phone)
 
         if not full_name or not str(full_name).strip():
             return Response({
@@ -190,7 +240,6 @@ def profile(request):
         email = str(email).strip()
         phone = str(phone or '').strip()
 
-        # CHECK DUPLICATE EMAIL
         if User.objects.filter(
             Email__iexact=email
         ).exclude(
@@ -222,7 +271,6 @@ def profile(request):
                 'error': str(e)
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # RETURN PROFILE DATA
     return Response({
         'success': True,
         'message': (
@@ -241,6 +289,151 @@ def profile(request):
 
 
 # ==========================================
+# MOVIE VALIDATION HELPER
+# ==========================================
+
+def validate_movie_details(data, existing_movie=None):
+
+    movie_name = data.get(
+        'MovieName',
+        existing_movie.MovieName if existing_movie else ''
+    )
+
+    category = data.get(
+        'Category',
+        existing_movie.Category if existing_movie else ''
+    )
+
+    genre = data.get(
+        'Genre',
+        existing_movie.Genre if existing_movie else ''
+    )
+
+    language = data.get(
+        'Language',
+        existing_movie.Language if existing_movie else ''
+    )
+
+    duration = data.get(
+        'Duration',
+        existing_movie.Duration if existing_movie else ''
+    )
+
+    description = data.get(
+        'Description',
+        existing_movie.Description if existing_movie else ''
+    )
+
+    if existing_movie:
+
+        default_year = (
+            str(existing_movie.ReleaseDate.year)
+            if existing_movie.ReleaseDate else ''
+        )
+
+    else:
+        default_year = ''
+
+    year = data.get(
+        'Year',
+        data.get('year', default_year)
+    )
+
+    required_fields = {
+        'MovieName': movie_name,
+        'Category': category,
+        'Genre': genre,
+        'Language': language,
+        'Duration': duration,
+        'Year': year,
+        'Description': description
+    }
+
+    for field_name, field_value in required_fields.items():
+
+        if field_value is None or not str(field_value).strip():
+
+            return None, {
+                'success': False,
+                'message': f'{field_name} is required.'
+            }
+
+    movie_name = str(movie_name).strip()
+    category = str(category).strip()
+    genre = str(genre).strip()
+    language = str(language).strip()
+    description = str(description).strip()
+
+    try:
+
+        year = int(year)
+
+        if year < 1888 or year > 9999:
+            raise ValueError
+
+    except (ValueError, TypeError):
+
+        return None, {
+            'success': False,
+            'message': 'Please enter a valid movie year.'
+        }
+
+    try:
+
+        duration = int(duration)
+
+        if duration <= 0:
+            raise ValueError
+
+    except (ValueError, TypeError):
+
+        return None, {
+            'success': False,
+            'message': 'Duration must be a positive number of minutes.'
+        }
+
+    poster = data.get(
+        'Poster',
+        existing_movie.Poster if existing_movie else ''
+    )
+
+    poster = str(poster or '').strip()
+
+    if len(poster) > 255:
+
+        return None, {
+            'success': False,
+            'message': 'Poster URL cannot exceed 255 characters.'
+        }
+
+    # Keep the existing exact release date when the year
+    # has not changed during movie editing.
+
+    if (
+        existing_movie
+        and existing_movie.ReleaseDate
+        and existing_movie.ReleaseDate.year == year
+    ):
+
+        release_date = existing_movie.ReleaseDate
+
+    else:
+
+        release_date = date(year, 1, 1)
+
+    return {
+        'MovieName': movie_name,
+        'Category': category,
+        'Genre': genre,
+        'Language': language,
+        'Duration': duration,
+        'ReleaseDate': release_date,
+        'Description': description,
+        'Poster': poster or None
+    }, None
+
+
+# ==========================================
 # ADMIN MOVIE MANAGEMENT
 # ==========================================
 
@@ -248,64 +441,89 @@ def profile(request):
 @permission_classes([IsAuthenticated, IsAdmin])
 def admin_movies(request):
 
-    movie_list = Movie.objects.all().order_by('MovieID')
+    try:
 
-    data = []
+        movie_list = Movie.objects.all().order_by('MovieID')
 
-    for movie in movie_list:
-        data.append({
-            'MovieID': movie.MovieID,
-            'MovieName': movie.MovieName
-        })
+        data = [
+            movie_management_data(movie)
+            for movie in movie_list
+        ]
 
-    return Response({
-        'success': True,
-        'count': len(data),
-        'movies': data
-    }, status=status.HTTP_200_OK)
+        return Response({
+            'success': True,
+            'count': len(data),
+            'movies': data
+        }, status=status.HTTP_200_OK)
 
+    except Exception as e:
+
+        return Response({
+            'success': False,
+            'message': 'Unable to fetch admin movies.',
+            'error': str(e)
+        }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+# ==========================================
+# ADMIN - ADD MOVIE
+# ==========================================
 
 @api_view(['POST'])
 @permission_classes([IsAuthenticated, IsAdmin])
 def admin_add_movie(request):
 
-    movie_name = request.data.get('MovieName')
+    movie_data, validation_error = validate_movie_details(
+        request.data
+    )
 
-    if not movie_name or not str(movie_name).strip():
-        return Response({
-            'success': False,
-            'message': 'MovieName is required.'
-        }, status=status.HTTP_400_BAD_REQUEST)
+    if validation_error:
 
-    movie_name = str(movie_name).strip()
+        return Response(
+            validation_error,
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
+    movie_name = movie_data['MovieName']
 
     if Movie.objects.filter(MovieName__iexact=movie_name).exists():
+
         return Response({
             'success': False,
             'message': 'This movie already exists.'
         }, status=status.HTTP_400_BAD_REQUEST)
 
     try:
+
         movie = Movie.objects.create(
-            MovieName=movie_name
+            MovieName=movie_data['MovieName'],
+            Category=movie_data['Category'],
+            Genre=movie_data['Genre'],
+            Language=movie_data['Language'],
+            Duration=movie_data['Duration'],
+            ReleaseDate=movie_data['ReleaseDate'],
+            Description=movie_data['Description'],
+            Poster=movie_data['Poster']
         )
 
         return Response({
             'success': True,
             'message': 'Movie added successfully!',
-            'movie': {
-                'MovieID': movie.MovieID,
-                'MovieName': movie.MovieName
-            }
+            'movie': movie_management_data(movie)
         }, status=status.HTTP_201_CREATED)
 
     except Exception as e:
+
         return Response({
             'success': False,
             'message': 'Unable to add movie.',
             'error': str(e)
         }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
+
+# ==========================================
+# ADMIN - EDIT MOVIE
+# ==========================================
 
 @api_view(['PUT', 'PATCH'])
 @permission_classes([IsAuthenticated, IsAdmin])
@@ -316,15 +534,19 @@ def admin_edit_movie(request, movie_id):
         MovieID=movie_id
     )
 
-    movie_name = request.data.get('MovieName')
+    movie_data, validation_error = validate_movie_details(
+        request.data,
+        existing_movie=movie
+    )
 
-    if not movie_name or not str(movie_name).strip():
-        return Response({
-            'success': False,
-            'message': 'MovieName is required.'
-        }, status=status.HTTP_400_BAD_REQUEST)
+    if validation_error:
 
-    movie_name = str(movie_name).strip()
+        return Response(
+            validation_error,
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
+    movie_name = movie_data['MovieName']
 
     duplicate = Movie.objects.filter(
         MovieName__iexact=movie_name
@@ -333,25 +555,42 @@ def admin_edit_movie(request, movie_id):
     ).exists()
 
     if duplicate:
+
         return Response({
             'success': False,
             'message': 'Another movie with this name already exists.'
         }, status=status.HTTP_400_BAD_REQUEST)
 
     try:
-        movie.MovieName = movie_name
-        movie.save(update_fields=['MovieName'])
+
+        movie.MovieName = movie_data['MovieName']
+        movie.Category = movie_data['Category']
+        movie.Genre = movie_data['Genre']
+        movie.Language = movie_data['Language']
+        movie.Duration = movie_data['Duration']
+        movie.ReleaseDate = movie_data['ReleaseDate']
+        movie.Description = movie_data['Description']
+        movie.Poster = movie_data['Poster']
+
+        movie.save(update_fields=[
+            'MovieName',
+            'Category',
+            'Genre',
+            'Language',
+            'Duration',
+            'ReleaseDate',
+            'Description',
+            'Poster'
+        ])
 
         return Response({
             'success': True,
             'message': 'Movie updated successfully!',
-            'movie': {
-                'MovieID': movie.MovieID,
-                'MovieName': movie.MovieName
-            }
+            'movie': movie_management_data(movie)
         }, status=status.HTTP_200_OK)
 
     except Exception as e:
+
         return Response({
             'success': False,
             'message': 'Unable to update movie.',
@@ -359,22 +598,25 @@ def admin_edit_movie(request, movie_id):
         }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+# ==========================================
+# ADMIN - DELETE MOVIE
+# ==========================================
+
 @api_view(['DELETE'])
 @permission_classes([IsAuthenticated, IsAdmin])
 def admin_delete_movie(request, movie_id):
 
-    movie = get_object_or_404(
-        Movie,
-        MovieID=movie_id
-    )
+    movie = get_object_or_404(Movie, MovieID=movie_id)
 
     if Show.objects.filter(Movie=movie).exists():
+
         return Response({
             'success': False,
             'message': 'This movie has shows. Remove its shows before deleting it.'
         }, status=status.HTTP_400_BAD_REQUEST)
 
     try:
+
         movie.delete()
 
         return Response({
@@ -383,10 +625,509 @@ def admin_delete_movie(request, movie_id):
         }, status=status.HTTP_200_OK)
 
     except Exception as e:
+
         return Response({
             'success': False,
             'message': 'Unable to delete movie.',
             'error': str(e)
+        }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+# ==========================================
+# POSTER TITLE MATCHING HELPER
+# ==========================================
+
+def normalize_movie_title(title):
+
+    title = str(title or '').strip().lower()
+
+    title = unicodedata.normalize('NFKD', title)
+    title = title.encode('ascii', 'ignore').decode('ascii')
+
+    title = re.sub(r'[^a-z0-9]', '', title)
+    title = re.sub(r'(19|20)\d{2}$', '', title)
+
+    return title
+
+
+# IMPORTANT:
+# Avatar and Avatar: The Way of Water are separate movies.
+# Do not combine their aliases.
+
+POSTER_TITLE_GROUPS = [
+
+    [
+        'Pushpa',
+        'Pushpa: The Rise',
+        'Pushpa: The Rise - Part 1'
+    ],
+
+    [
+        'KGF Chapter 2',
+        'K.G.F: Chapter 2',
+        'KGF: Chapter 2',
+        'K.G.F Chapter 2',
+        'K.G.F: Chapter II',
+        'KGF Chapter II'
+    ],
+
+    [
+        'Avatar'
+    ],
+
+    [
+        'Avatar: The Way of Water'
+    ],
+
+    [
+        'Laapataa Ladies',
+        'Lost Ladies'
+    ],
+
+    [
+        'John Wick 4',
+        'John Wick: Chapter 4',
+        'John Wick: Chapter 4 - Parabellum'
+    ],
+
+    [
+        'Veer-Zaara',
+        'Veer Zaara'
+    ],
+
+    [
+        'Chhello Divas',
+        'Chhello Divas (2015)'
+    ],
+
+    [
+        'Chhello Show',
+        'Last Film Show'
+    ],
+
+    [
+        'Pravaas',
+        'Pravas'
+    ],
+
+    [
+        'Dashera',
+        'Dussehra',
+        'Dusshera'
+    ]
+]
+
+
+def get_poster_title_aliases(movie_name):
+
+    normalized_name = normalize_movie_title(movie_name)
+
+    for title_group in POSTER_TITLE_GROUPS:
+
+        normalized_group = {
+            normalize_movie_title(title)
+            for title in title_group
+        }
+
+        if normalized_name in normalized_group:
+            return title_group
+
+    return [movie_name]
+
+
+# ==========================================
+# POSTER SEARCH HELPERS
+# ==========================================
+
+def get_poster_results(data):
+
+    if isinstance(data, list):
+        return data
+
+    if not isinstance(data, dict):
+        return []
+
+    for key in ['metas', 'results', 'titles', 'd']:
+
+        value = data.get(key)
+
+        if isinstance(value, list):
+            return value
+
+    for key in ['data', 'result']:
+
+        value = data.get(key)
+
+        if isinstance(value, list):
+            return value
+
+        if isinstance(value, dict):
+
+            results = get_poster_results(value)
+
+            if results:
+                return results
+
+    return []
+
+
+def get_poster_item_details(item):
+
+    if not isinstance(item, dict):
+        return '', '', '', ''
+
+    title = (
+        item.get('title')
+        or item.get('name')
+        or item.get('l')
+        or ''
+    )
+
+    year = (
+        item.get('year')
+        or item.get('releaseYear')
+        or item.get('y')
+        or ''
+    )
+
+    poster = (
+        item.get('poster')
+        or item.get('image')
+        or item.get('posterUrl')
+        or item.get('imageUrl')
+        or ''
+    )
+
+    imdb_id = (
+        item.get('imdb_id')
+        or item.get('imdbId')
+        or item.get('imdbID')
+        or ''
+    )
+
+    item_id = item.get('id')
+
+    if not imdb_id and isinstance(item_id, str):
+        if re.fullmatch(r'tt\d+', item_id):
+            imdb_id = item_id
+
+    image_data = item.get('i')
+
+    if not poster and isinstance(image_data, dict):
+
+        poster = (
+            image_data.get('imageUrl')
+            or image_data.get('url')
+            or image_data.get('src')
+            or ''
+        )
+
+    elif not poster and isinstance(image_data, str):
+
+        poster = image_data
+
+    return (
+        str(title).strip(),
+        str(year).strip(),
+        str(poster or '').strip(),
+        str(imdb_id).strip()
+    )
+
+
+# ==========================================
+# VERIFY POSTER IMAGE URL
+# ==========================================
+
+def verify_poster_url(url):
+
+    if not url:
+        return False
+
+    if not url.startswith(('https://', 'http://')):
+        return False
+
+    try:
+
+        response = requests.get(
+            url,
+            timeout=15,
+            stream=True,
+            headers={
+                'User-Agent': 'Mozilla/5.0 AUREVIX/1.0'
+            }
+        )
+
+        content_type = response.headers.get(
+            'Content-Type',
+            ''
+        ).lower()
+
+        is_valid = (
+            response.status_code == 200
+            and 'image' in content_type
+        )
+
+        response.close()
+
+        return is_valid
+
+    except requests.RequestException:
+
+        return False
+
+
+# ==========================================
+# BUILD SHORT POSTER URL USING IMDB ID
+# ==========================================
+
+def get_imdb_poster_url(imdb_id):
+
+    if not imdb_id:
+        return None
+
+    imdb_id = str(imdb_id).strip()
+
+    if not re.fullmatch(r'tt\d+', imdb_id):
+        return None
+
+    poster_url = (
+        'https://api.streamx.qzz.io/'
+        f'img/poster/medium/{imdb_id}/img'
+    )
+
+    if len(poster_url) > 255:
+        return None
+
+    if verify_poster_url(poster_url):
+        return poster_url
+
+    return None
+
+
+# ==========================================
+# SEARCH MOVIE POSTER
+# ==========================================
+
+def search_movie_poster(movie):
+
+    aliases = get_poster_title_aliases(
+        movie.MovieName
+    )
+
+    accepted_titles = {
+        normalize_movie_title(title)
+        for title in aliases
+    }
+
+    accepted_titles.add(
+        normalize_movie_title(movie.MovieName)
+    )
+
+    category = str(movie.Category or '').lower()
+
+    search_type = (
+        'series'
+        if any(word in category for word in [
+            'tv',
+            'show',
+            'series',
+            'web series'
+        ])
+        else 'movie'
+    )
+
+    search_terms = []
+
+    for title in aliases:
+
+        if title and title not in search_terms:
+            search_terms.append(title)
+
+    endpoints = [
+        'https://api.streamx.qzz.io/search',
+        'https://api.streamx.qzz.io/imdb/search'
+    ]
+
+    for search_term in search_terms:
+
+        for endpoint in endpoints:
+
+            try:
+
+                params = {
+                    'q': search_term
+                }
+
+                # Only /search accepts the type parameter.
+                if endpoint == 'https://api.streamx.qzz.io/search':
+                    params['type'] = search_type
+
+                response = requests.get(
+                    endpoint,
+                    params=params,
+                    timeout=20,
+                    headers={
+                        'User-Agent': 'Mozilla/5.0 AUREVIX/1.0'
+                    }
+                )
+
+                response.raise_for_status()
+
+                data = response.json()
+
+                results = get_poster_results(data)
+
+                for item in results:
+
+                    (
+                        result_title,
+                        result_year,
+                        poster_url,
+                        imdb_id
+                    ) = get_poster_item_details(item)
+
+                    if not result_title:
+                        continue
+
+                    normalized_result = normalize_movie_title(
+                        result_title
+                    )
+
+                    if normalized_result not in accepted_titles:
+                        continue
+
+                    movie_year = (
+                        movie.ReleaseDate.year
+                        if movie.ReleaseDate else None
+                    )
+
+                    if movie_year and result_year:
+
+                        year_match = re.search(
+                            r'(18|19|20)\d{2}',
+                            str(result_year)
+                        )
+
+                        if year_match:
+
+                            result_year_number = int(
+                                year_match.group(0)
+                            )
+
+                            if result_year_number != movie_year:
+                                continue
+
+                    verified_poster = None
+
+                    if imdb_id:
+
+                        verified_poster = get_imdb_poster_url(
+                            imdb_id
+                        )
+
+                    if not verified_poster and poster_url:
+
+                        if len(poster_url) <= 255:
+
+                            if verify_poster_url(poster_url):
+                                verified_poster = poster_url
+
+                    if not verified_poster:
+                        continue
+
+                    return {
+                        'poster': verified_poster,
+                        'matched_title': result_title,
+                        'imdb_id': imdb_id,
+                        'source': endpoint
+                    }
+
+            except (
+                requests.RequestException,
+                ValueError,
+                TypeError
+            ):
+                continue
+
+    return None
+
+
+# ==========================================
+# ADMIN - TEST AND SAVE MOVIE POSTER
+# ==========================================
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated, IsAdmin])
+def admin_test_movie_poster(request):
+
+    movie_name = str(
+        request.data.get('MovieName', '')
+    ).strip()
+
+    if not movie_name:
+
+        return Response({
+            'success': False,
+            'message': 'MovieName is required.'
+        }, status=status.HTTP_400_BAD_REQUEST)
+
+    try:
+
+        movie = Movie.objects.get(
+            MovieName__iexact=movie_name
+        )
+
+    except Movie.DoesNotExist:
+
+        return Response({
+            'success': False,
+            'message': f'{movie_name} not found in database.'
+        }, status=status.HTTP_404_NOT_FOUND)
+
+    try:
+
+        result = search_movie_poster(movie)
+
+        if not result:
+
+            return Response({
+                'success': False,
+                'message': (
+                    'No verified poster found. '
+                    'Please check the movie title and release year.'
+                ),
+                'searchedMovie': movie.MovieName,
+                'searchedTitles': get_poster_title_aliases(
+                    movie.MovieName
+                ),
+                'movieYear': (
+                    movie.ReleaseDate.year
+                    if movie.ReleaseDate else None
+                )
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        movie.Poster = result['poster']
+
+        movie.save(update_fields=['Poster'])
+
+        return Response({
+            'success': True,
+            'message': 'Poster found and saved successfully!',
+            'movie': movie.MovieName,
+            'matchedTitle': result['matched_title'],
+            'MovieID': movie.MovieID,
+            'Poster': movie.Poster,
+            'source': result['source'],
+            'imdbID': result['imdb_id'],
+            'urlLength': len(movie.Poster)
+        }, status=status.HTTP_200_OK)
+
+    except Exception as error:
+
+        return Response({
+            'success': False,
+            'message': 'Unable to search or save poster.',
+            'error': str(error)
         }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
@@ -407,6 +1148,7 @@ def theatres(request):
     data = []
 
     for theatre in theatre_list:
+
         data.append({
             'TheatreID': theatre.TheatreID,
             'TheatreName': theatre.TheatreName,
@@ -434,6 +1176,7 @@ def select_theatre(request):
     movie_name = request.data.get('MovieName')
 
     if not theatre_id or not movie_name:
+
         return Response({
             'success': False,
             'message': 'TheatreID and MovieName are required.'
@@ -443,12 +1186,14 @@ def select_theatre(request):
         theatre = Theatre.objects.get(TheatreID=theatre_id)
 
     except Theatre.DoesNotExist:
+
         return Response({
             'success': False,
             'message': 'Theatre not found.'
         }, status=status.HTTP_404_NOT_FOUND)
 
     try:
+
         selection = TheatreSelection.objects.create(
             User=request.user,
             Theatre=theatre,
@@ -470,6 +1215,7 @@ def select_theatre(request):
         }, status=status.HTTP_201_CREATED)
 
     except Exception as e:
+
         return Response({
             'success': False,
             'message': 'Unable to save theatre selection.',
@@ -489,6 +1235,7 @@ def shows(request):
     show_date = request.query_params.get('date')
 
     if not theatre_id or not movie_name or not show_date:
+
         return Response({
             'success': False,
             'message': 'theatre_id, movie_name and date are required.'
@@ -498,6 +1245,7 @@ def shows(request):
         theatre = Theatre.objects.get(TheatreID=theatre_id)
 
     except Theatre.DoesNotExist:
+
         return Response({
             'success': False,
             'message': 'Theatre not found.'
@@ -507,6 +1255,7 @@ def shows(request):
         movie = Movie.objects.get(MovieName__iexact=movie_name)
 
     except Movie.DoesNotExist:
+
         return Response({
             'success': False,
             'message': 'Movie not found.'
@@ -521,6 +1270,7 @@ def shows(request):
     data = []
 
     for show in show_list:
+
         data.append({
             'ShowID': show.ShowID,
             'MovieID': show.Movie.MovieID,
@@ -552,6 +1302,7 @@ def seats(request):
     show_id = request.query_params.get('show_id')
 
     if not show_id:
+
         return Response({
             'success': False,
             'message': 'show_id is required.'
@@ -563,6 +1314,7 @@ def seats(request):
         )
 
     except Show.DoesNotExist:
+
         return Response({
             'success': False,
             'message': 'Show not found.'
@@ -585,6 +1337,7 @@ def seats(request):
     data = []
 
     for seat in seat_list:
+
         data.append({
             'SeatID': seat.SeatID,
             'ScreenID': seat.Screen_id,
@@ -619,21 +1372,25 @@ def create_booking(request):
     seat_ids = request.data.get('seatIds')
 
     if not show_id or not seat_ids:
+
         return Response({
             'success': False,
             'message': 'ShowID and seatIds are required.'
         }, status=status.HTTP_400_BAD_REQUEST)
 
     if not isinstance(seat_ids, list):
+
         return Response({
             'success': False,
             'message': 'seatIds must be a list.'
         }, status=status.HTTP_400_BAD_REQUEST)
 
     try:
+
         seat_ids = [int(seat_id) for seat_id in seat_ids]
 
         if len(seat_ids) != len(set(seat_ids)):
+
             return Response({
                 'success': False,
                 'message': 'Duplicate seats are not allowed.'
@@ -653,6 +1410,7 @@ def create_booking(request):
             )
 
             if len(selected_seats) != len(seat_ids):
+
                 return Response({
                     'success': False,
                     'message': 'Some selected seats are invalid.'
@@ -681,6 +1439,7 @@ def create_booking(request):
             )
 
             if unavailable_seats.exists():
+
                 return Response({
                     'success': False,
                     'message': 'Some seats are already booked or temporarily reserved.'
@@ -702,6 +1461,7 @@ def create_booking(request):
             booking_seats = []
 
             for seat in selected_seats:
+
                 booking_seats.append(
                     BookingSeat(
                         Booking=booking,
@@ -734,18 +1494,21 @@ def create_booking(request):
             }, status=status.HTTP_201_CREATED)
 
     except Show.DoesNotExist:
+
         return Response({
             'success': False,
             'message': 'Show not found.'
         }, status=status.HTTP_404_NOT_FOUND)
 
     except (ValueError, TypeError):
+
         return Response({
             'success': False,
             'message': 'Invalid ShowID or SeatIDs.'
         }, status=status.HTTP_400_BAD_REQUEST)
 
     except Exception as e:
+
         return Response({
             'success': False,
             'message': 'Booking failed.',
@@ -765,6 +1528,7 @@ def create_payment(request):
     payment_method = request.data.get('PaymentMethod')
 
     if not booking_id or not payment_method:
+
         return Response({
             'success': False,
             'message': 'BookingID and PaymentMethod are required.'
@@ -779,6 +1543,7 @@ def create_payment(request):
     ]
 
     if payment_method not in allowed_methods:
+
         return Response({
             'success': False,
             'message': 'Invalid payment method.'
@@ -796,12 +1561,14 @@ def create_payment(request):
             if booking.PaymentStatus in [
                 'Paid', 'Success', 'Successful', 'Completed'
             ]:
+
                 return Response({
                     'success': False,
                     'message': 'This booking is already paid.'
                 }, status=status.HTTP_400_BAD_REQUEST)
 
             if booking.BookingStatus != 'Pending':
+
                 return Response({
                     'success': False,
                     'message': 'This booking is not available for payment.'
@@ -813,6 +1580,7 @@ def create_payment(request):
 
                 booking.BookingStatus = 'Expired'
                 booking.PaymentStatus = 'Expired'
+
                 booking.save(update_fields=[
                     'BookingStatus',
                     'PaymentStatus'
@@ -831,7 +1599,10 @@ def create_payment(request):
             if existing_payment:
 
                 existing_payment.PaymentMethod = payment_method
-                existing_payment.save(update_fields=['PaymentMethod'])
+
+                existing_payment.save(
+                    update_fields=['PaymentMethod']
+                )
 
                 payment = existing_payment
 
@@ -887,6 +1658,7 @@ def verify_payment(request):
     demo_result = request.data.get('DemoResult')
 
     if not payment_id or not demo_result:
+
         return Response({
             'success': False,
             'message': 'PaymentID and DemoResult are required.'
@@ -895,6 +1667,7 @@ def verify_payment(request):
     demo_result = str(demo_result).strip().lower()
 
     if demo_result not in ['success', 'failed']:
+
         return Response({
             'success': False,
             'message': 'DemoResult must be Success or Failed.'
@@ -914,6 +1687,7 @@ def verify_payment(request):
             booking = payment.Booking
 
             if payment.PaymentStatus == 'Success':
+
                 return Response({
                     'success': True,
                     'message': 'Payment is already successful.',
@@ -924,6 +1698,7 @@ def verify_payment(request):
                 }, status=status.HTTP_200_OK)
 
             if payment.PaymentStatus != 'Pending':
+
                 return Response({
                     'success': False,
                     'message': 'This payment is not pending.',
@@ -935,10 +1710,14 @@ def verify_payment(request):
             ).total_seconds() > 600:
 
                 payment.PaymentStatus = 'Expired'
-                payment.save(update_fields=['PaymentStatus'])
+
+                payment.save(
+                    update_fields=['PaymentStatus']
+                )
 
                 booking.BookingStatus = 'Expired'
                 booking.PaymentStatus = 'Expired'
+
                 booking.save(update_fields=[
                     'BookingStatus',
                     'PaymentStatus'
@@ -1027,6 +1806,7 @@ def payment_status(request):
     booking_id = request.query_params.get('BookingID')
 
     if not payment_id and not booking_id:
+
         return Response({
             'success': False,
             'message': 'PaymentID or BookingID is required.'
@@ -1099,6 +1879,7 @@ def create_ticket_link(request):
     booking_id = request.data.get('BookingID')
 
     if not booking_id:
+
         return Response({
             'success': False,
             'message': 'BookingID is required.'
@@ -1117,6 +1898,7 @@ def create_ticket_link(request):
                 'Paid', 'Success', 'Successful', 'Completed'
             ]
         ):
+
             return Response({
                 'success': False,
                 'message': 'Ticket is not confirmed or payment is incomplete.'
@@ -1168,6 +1950,7 @@ def public_ticket(request, token):
         booking_id = ticket_data.get('BookingID')
 
         if not booking_id:
+
             return Response({
                 'success': False,
                 'message': 'Invalid ticket link.'
@@ -1186,6 +1969,7 @@ def public_ticket(request, token):
                 'Paid', 'Success', 'Successful', 'Completed'
             ]
         ):
+
             return Response({
                 'success': False,
                 'message': 'This ticket is not confirmed.'

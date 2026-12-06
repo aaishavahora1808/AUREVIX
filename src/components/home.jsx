@@ -1,14 +1,6 @@
+import React, { useState, useEffect, useMemo } from "react";
 
-
-
-
-
-
-
-
-
-import React, { useState, useEffect } from "react";
-
+const API_URL = "http://192.168.0.112:8000/api";
 const GOLD = "#E8C879";
 const BLACK = "#10182B";
 const TEXT = "#F7F3E9";
@@ -253,6 +245,7 @@ const trendingMovies = upcoming.map((item) => ({
   badge: "TRENDING",
 }));
 
+// STATIC MOVIES
 const allMovies = [
   ...movies.map((item) => ({ ...item, type: "Movie" })),
   ...romanticMovies.map((item) => ({ ...item, type: "Movie" })),
@@ -265,7 +258,174 @@ const allContent = [...allMovies, ...shows];
 const posterCache = new Map();
 
 const normalizeTitle = (value = "") =>
-  value.toLowerCase().replace(/[^a-z0-9]/g, "");
+  String(value).toLowerCase().replace(/[^a-z0-9]/g, "");
+
+// DATABASE MOVIE MAPPING
+function mapDatabaseMovie(row) {
+  if (!row || typeof row !== "object") return null;
+
+  const title =
+    row.MovieName ||
+    row.movie_name ||
+    row.movieName ||
+    row.title ||
+    row.name;
+
+  if (!title) return null;
+
+  const rawCategory = String(
+    row.Category || row.category || ""
+  ).trim();
+
+  const language = String(
+    row.Language || row.language || ""
+  ).trim();
+
+  let category = "";
+
+  const normalizedCategory = rawCategory.toLowerCase();
+  const normalizedLanguage = language.toLowerCase();
+
+  if (normalizedCategory.includes("gujarati")) {
+    category = "Gujarati";
+  } else if (
+    normalizedCategory.includes("bollywood") ||
+    normalizedCategory.includes("hindi")
+  ) {
+    category = "Bollywood";
+  } else if (
+    normalizedCategory.includes("hollywood") ||
+    normalizedCategory.includes("english")
+  ) {
+    category = "Hollywood";
+  } else if (rawCategory) {
+    category = rawCategory;
+  } else if (normalizedLanguage.includes("gujarati")) {
+    category = "Gujarati";
+  } else if (normalizedLanguage.includes("hindi")) {
+    category = "Bollywood";
+  } else {
+    category = "Other";
+  }
+
+  const releaseDate =
+    row.ReleaseDate ||
+    row.release_date ||
+    row.releaseDate ||
+    "";
+
+  const releaseYear = String(
+    row.Year ||
+    row.year ||
+    releaseDate ||
+    ""
+  ).slice(0, 4);
+
+  const poster =
+    row.Poster ||
+    row.poster ||
+    row.poster_url ||
+    row.posterUrl ||
+    "";
+
+  const genre =
+    row.Genre ||
+    row.genre ||
+    "";
+
+  return {
+    id: row.MovieID || row.movie_id || row.id || null,
+    title: String(title).trim(),
+    category,
+    year: /^\d{4}$/.test(releaseYear)
+      ? Number(releaseYear)
+      : null,
+    genre: genre,
+    description:
+      row.Description ||
+      row.description ||
+      "",
+    language,
+    poster: poster,
+    posterUrl: poster,
+    type: "Movie",
+    databaseMovie: true,
+  };
+}
+
+// MERGE DATABASE MOVIES WITH EXISTING MOVIES
+function mergeMovieCatalog(staticMovies, databaseMovies) {
+  const movieMap = new Map();
+
+  staticMovies.forEach((movie) => {
+    const key = normalizeTitle(movie.title);
+
+    if (key) {
+      movieMap.set(key, {
+        ...movie,
+        type: "Movie",
+      });
+    }
+  });
+
+  databaseMovies.forEach((databaseMovie) => {
+    const key = normalizeTitle(databaseMovie.title);
+
+    if (!key) return;
+
+    const existingMovie = movieMap.get(key);
+
+    const databaseCategory =
+      databaseMovie.category === "Other" &&
+      existingMovie?.category
+        ? existingMovie.category
+        : databaseMovie.category;
+
+    movieMap.set(key, {
+      ...existingMovie,
+      ...databaseMovie,
+
+      // Existing static category remains if DB category is unknown.
+      category:
+        databaseCategory ||
+        existingMovie?.category ||
+        "Other",
+
+      // Keep existing wiki information for poster search.
+      wiki:
+        existingMovie?.wiki ||
+        databaseMovie.wiki ||
+        databaseMovie.title,
+
+      // Keep static genre if database genre is empty.
+      genre:
+        databaseMovie.genre ||
+        existingMovie?.genre ||
+        "",
+
+      // Database poster takes priority.
+      poster:
+        databaseMovie.poster ||
+        existingMovie?.poster ||
+        "",
+
+      posterUrl:
+        databaseMovie.posterUrl ||
+        existingMovie?.posterUrl ||
+        "",
+
+      year:
+        databaseMovie.year ||
+        existingMovie?.year ||
+        null,
+
+      type: "Movie",
+      databaseMovie: true,
+    });
+  });
+
+  return Array.from(movieMap.values());
+}
 
 const POSTER_ALIASES = {
   "Love & War": {
@@ -281,7 +441,10 @@ const POSTER_ALIASES = {
       "Naagzilla 2027 Kartik Aaryan",
       "Naagzilla movie poster",
     ],
-    match: ["Naagzilla", "Naagzilla: Naag Lok Ka Pehla Kaand"],
+    match: [
+      "Naagzilla",
+      "Naagzilla: Naag Lok Ka Pehla Kaand",
+    ],
   },
 
   "Laapataa Ladies": {
@@ -357,7 +520,11 @@ async function fetchPoster(item) {
   const title = isObject ? item.title : item;
   const wiki = isObject ? item.wiki : "";
   const year = isObject ? item.year : null;
-  const type = isObject && item.type === "TV Show" ? "series" : "movie";
+  const type =
+    isObject && item.type === "TV Show"
+      ? "series"
+      : "movie";
+
   const cacheKey = `${type}-${title}-${year || ""}`;
 
   if (posterCache.has(cacheKey)) {
@@ -384,19 +551,27 @@ async function fetchPoster(item) {
 
   try {
     for (const searchTerm of uniqueSearchTerms) {
-      const url = `https://api.streamx.qzz.io/search?q=${encodeURIComponent(searchTerm)}&type=${type}`;
+      const url = `https://api.streamx.qzz.io/search?q=${encodeURIComponent(
+        searchTerm
+      )}&type=${type}`;
 
       const response = await fetch(url);
 
       if (!response.ok) continue;
 
       const data = await response.json();
-      const results = Array.isArray(data.metas) ? data.metas : [];
+      const results = Array.isArray(data.metas)
+        ? data.metas
+        : [];
 
       // FIRST: EXACT TITLE MATCH
       const exactMatches = results.filter((result) => {
-        const resultTitle = result.title || result.name || "";
-        return acceptedTitles.includes(normalizeTitle(resultTitle));
+        const resultTitle =
+          result.title || result.name || "";
+
+        return acceptedTitles.includes(
+          normalizeTitle(resultTitle)
+        );
       });
 
       let matchingItem = exactMatches.find((result) => {
@@ -420,7 +595,9 @@ async function fetchPoster(item) {
             result.title || result.name || ""
           );
 
-          if (!resultTitle || resultTitle.length < 4) return false;
+          if (!resultTitle || resultTitle.length < 4) {
+            return false;
+          }
 
           return acceptedTitles.some((accepted) => {
             return (
@@ -515,17 +692,46 @@ function PosterCard({ item, onSelect, compact = false }) {
     setPoster(null);
     setLoaded(false);
 
-    fetchPoster(item).then((image) => {
-      if (active) {
-        setPoster(image);
-        setLoaded(true);
-      }
-    });
+    // DATABASE POSTER FIRST
+    const databasePoster =
+      item.posterUrl ||
+      item.poster ||
+      item.Poster ||
+      "";
+
+    if (databasePoster) {
+      setPoster(databasePoster);
+      setLoaded(true);
+    } else {
+      fetchPoster(item).then((image) => {
+        if (active) {
+          setPoster(image);
+          setLoaded(true);
+        }
+      });
+    }
 
     return () => {
       active = false;
     };
   }, [item]);
+
+  const handlePosterError = () => {
+    const databasePoster =
+      item.posterUrl ||
+      item.poster ||
+      item.Poster ||
+      "";
+
+    // If DB poster fails, try StreamX as fallback.
+    if (databasePoster && poster === databasePoster) {
+      fetchPoster(item).then((fallbackPoster) => {
+        setPoster(fallbackPoster);
+      });
+    } else {
+      setPoster(null);
+    }
+  };
 
   return (
     <div
@@ -545,12 +751,15 @@ function PosterCard({ item, onSelect, compact = false }) {
       onMouseEnter={(e) => {
         e.currentTarget.style.transform = "translateY(-7px)";
         e.currentTarget.style.borderColor = GOLD;
-        e.currentTarget.style.boxShadow = "0 18px 38px rgba(0,0,0,0.4)";
+        e.currentTarget.style.boxShadow =
+          "0 18px 38px rgba(0,0,0,0.4)";
       }}
       onMouseLeave={(e) => {
         e.currentTarget.style.transform = "translateY(0)";
-        e.currentTarget.style.borderColor = "rgba(232,200,121,0.18)";
-        e.currentTarget.style.boxShadow = "0 12px 30px rgba(0,0,0,0.22)";
+        e.currentTarget.style.borderColor =
+          "rgba(232,200,121,0.18)";
+        e.currentTarget.style.boxShadow =
+          "0 12px 30px rgba(0,0,0,0.22)";
       }}
     >
       <div
@@ -571,7 +780,7 @@ function PosterCard({ item, onSelect, compact = false }) {
             src={poster}
             alt={`${item.title} poster`}
             loading="lazy"
-            onError={() => setPoster(null)}
+            onError={handlePosterError}
             style={{
               height: "100%",
               width: "100%",
@@ -671,7 +880,9 @@ function PosterCard({ item, onSelect, compact = false }) {
             cursor: "pointer",
           }}
         >
-          {item.type === "Coming Soon" ? "Coming Soon" : "Book Now"}
+          {item.type === "Coming Soon"
+            ? "Coming Soon"
+            : "Book Now"}
         </button>
       </div>
     </div>
@@ -821,7 +1032,9 @@ function HeroBanner({ onExplore, onComing }) {
               borderRadius: 20,
               border: "none",
               background:
-                active === index ? GOLD : "rgba(255,255,255,.45)",
+                active === index
+                  ? GOLD
+                  : "rgba(255,255,255,.45)",
               cursor: "pointer",
               transition: "all .25s",
             }}
@@ -832,7 +1045,11 @@ function HeroBanner({ onExplore, onComing }) {
   );
 }
 
-export default function Home({ onSelectItem, onAuthSuccess, onLogout }) {
+export default function Home({
+  onSelectItem,
+  onAuthSuccess,
+  onLogout,
+}) {
   const [page, setPage] = useState("Home");
   const [search, setSearch] = useState("");
 
@@ -843,9 +1060,16 @@ export default function Home({ onSelectItem, onAuthSuccess, onLogout }) {
     useState("");
 
   const [selectedItem, setSelectedItem] = useState(null);
+
+  const [databaseMovies, setDatabaseMovies] = useState([]);
+
   const [accessToken, setAccessToken] = useState(
-    () => localStorage.getItem("aurevixAccessToken") || localStorage.getItem("aurevixAccess") || ""
+    () =>
+      localStorage.getItem("aurevixAccessToken") ||
+      localStorage.getItem("aurevixAccess") ||
+      ""
   );
+
   const [loggedInUser, setLoggedInUser] = useState(() => {
     try {
       return JSON.parse(localStorage.getItem("aurevixUser")) || null;
@@ -853,10 +1077,107 @@ export default function Home({ onSelectItem, onAuthSuccess, onLogout }) {
       return null;
     }
   });
+
   const [authMode, setAuthMode] = useState(null);
   const [authMessage, setAuthMessage] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] =
+    useState(false);
+
+  // FETCH MOVIES FROM DJANGO DATABASE
+  useEffect(() => {
+    let active = true;
+
+    const loadDatabaseMovies = async () => {
+      try {
+        const response = await fetch(`${API_URL}/movies/`);
+
+        if (!response.ok) {
+          throw new Error(
+            `Movies API failed with status ${response.status}`
+          );
+        }
+
+        const data = await response.json();
+
+        // Supports normal array and common wrapped API responses.
+        const rows = Array.isArray(data)
+          ? data
+          : Array.isArray(data.movies)
+          ? data.movies
+          : Array.isArray(data.results)
+          ? data.results
+          : Array.isArray(data.data)
+          ? data.data
+          : [];
+
+        const formattedMovies = rows
+          .map(mapDatabaseMovie)
+          .filter(Boolean);
+
+        if (active) {
+          setDatabaseMovies(formattedMovies);
+          console.log(
+            "AUREVIX Database Movies Loaded:",
+            formattedMovies.length
+          );
+        }
+      } catch (error) {
+        console.error(
+          "Unable to load movies from Django:",
+          error
+        );
+      }
+    };
+
+    loadDatabaseMovies();
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // MERGED MOVIE CATALOG
+  // Existing static movies + Database movies without duplicates.
+  const allMovies = useMemo(() => {
+    return mergeMovieCatalog(
+      [
+        ...movies,
+        ...romanticMovies,
+        ...gujaratiMovies,
+      ],
+      databaseMovies
+    );
+  }, [databaseMovies]);
+
+  const allContent = useMemo(() => {
+    return [...allMovies, ...shows];
+  }, [allMovies]);
+
+  const allGujaratiMovies = useMemo(() => {
+    return allMovies.filter(
+      (item) => item.category === "Gujarati"
+    );
+  }, [allMovies]);
+
+  const allRomanticMovies = useMemo(() => {
+    return allMovies
+      .filter((item) => {
+        return (
+          String(item.genre || "")
+            .toLowerCase()
+            .includes("romance") ||
+          normalizeTitle(item.title) ===
+            normalizeTitle("Titanic")
+        );
+      })
+      .map((item) => ({
+        ...item,
+        type: "Movie",
+        genre: "Romance",
+        badge: "ROMANTIC",
+      }));
+  }, [allMovies]);
 
   const goTo = (name) => {
     setPage(name);
@@ -864,7 +1185,10 @@ export default function Home({ onSelectItem, onAuthSuccess, onLogout }) {
     setSelectedMovieCategory("Romantic");
     setSelectedRomanticCategory("");
     setSelectedItem(null);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    window.scrollTo({
+      top: 0,
+      behavior: "smooth",
+    });
   };
 
   const headingStyle = {
@@ -875,7 +1199,9 @@ export default function Home({ onSelectItem, onAuthSuccess, onLogout }) {
     paddingLeft: 13,
   };
 
-  const sectionStyle = { padding: "45px 6%" };
+  const sectionStyle = {
+    padding: "45px 6%",
+  };
 
   const gridStyle = {
     display: "grid",
@@ -885,7 +1211,9 @@ export default function Home({ onSelectItem, onAuthSuccess, onLogout }) {
 
   const selectItem = (item) => {
     const matchedCastKey = Object.keys(CAST_DATA).find(
-      (title) => normalizeTitle(title) === normalizeTitle(item.title)
+      (title) =>
+        normalizeTitle(title) ===
+        normalizeTitle(item.title)
     );
 
     const selectedWithCast = {
@@ -897,8 +1225,11 @@ export default function Home({ onSelectItem, onAuthSuccess, onLogout }) {
         [],
     };
 
-    if (onSelectItem) onSelectItem(selectedWithCast);
-    else setSelectedItem(selectedWithCast);
+    if (onSelectItem) {
+      onSelectItem(selectedWithCast);
+    } else {
+      setSelectedItem(selectedWithCast);
+    }
   };
 
   const renderGrid = (items) =>
@@ -906,14 +1237,16 @@ export default function Home({ onSelectItem, onAuthSuccess, onLogout }) {
       <div style={gridStyle}>
         {items.map((item) => (
           <PosterCard
-            key={item.title}
+            key={item.id || item.title}
             item={item}
             onSelect={selectItem}
           />
         ))}
       </div>
     ) : (
-      <p style={{ color: MUTED }}>No results found.</p>
+      <p style={{ color: MUTED }}>
+        No results found.
+      </p>
     );
 
   const renderHorizontal = (items) =>
@@ -930,7 +1263,7 @@ export default function Home({ onSelectItem, onAuthSuccess, onLogout }) {
       >
         {items.slice(0, 5).map((item) => (
           <div
-            key={item.title}
+            key={item.id || item.title}
             style={{
               minWidth: 125,
               height: "100%",
@@ -945,7 +1278,9 @@ export default function Home({ onSelectItem, onAuthSuccess, onLogout }) {
         ))}
       </div>
     ) : (
-      <p style={{ color: MUTED }}>No results found.</p>
+      <p style={{ color: MUTED }}>
+        No results found.
+      </p>
     );
 
   const viewAllButton = (label, target) => (
@@ -987,60 +1322,65 @@ export default function Home({ onSelectItem, onAuthSuccess, onLogout }) {
         e.currentTarget.style.color = BLACK;
       }}
       onMouseLeave={(e) => {
-        e.currentTarget.style.background = "rgba(232,200,121,0.08)";
+        e.currentTarget.style.background =
+          "rgba(232,200,121,0.08)";
         e.currentTarget.style.color = GOLD;
       }}
     >
-      <span style={{ fontSize: 17, lineHeight: 1 }}>←</span>
+      <span style={{ fontSize: 17, lineHeight: 1 }}>
+        ←
+      </span>
       Back to Home
     </button>
   );
 
   const filteredHome = allContent.filter((item) =>
-    item.title.toLowerCase().includes(search.toLowerCase())
+    item.title
+      .toLowerCase()
+      .includes(search.toLowerCase())
   );
 
   const filteredMovies = allMovies.filter((item) =>
-    item.title.toLowerCase().includes(search.toLowerCase())
+    item.title
+      .toLowerCase()
+      .includes(search.toLowerCase())
   );
 
   const filteredShows = shows.filter((item) =>
-    item.title.toLowerCase().includes(search.toLowerCase())
+    item.title
+      .toLowerCase()
+      .includes(search.toLowerCase())
   );
 
   const filteredUpcoming = upcoming.filter((item) =>
-    item.title.toLowerCase().includes(search.toLowerCase())
+    item.title
+      .toLowerCase()
+      .includes(search.toLowerCase())
   );
 
-  const filteredGujarati = gujaratiMovies.filter((item) =>
-    item.title.toLowerCase().includes(search.toLowerCase())
+  const filteredGujarati = allGujaratiMovies.filter((item) =>
+    item.title
+      .toLowerCase()
+      .includes(search.toLowerCase())
   );
 
   // ROMANTIC MOVIE FILTER
-  // Titanic existing Hollywood list से आता है, इसलिए duplicate नहीं होगा।
-  const allRomanticMovies = [
-    ...romanticMovies,
-    movies.find((item) => item.title === "Titanic"),
-  ]
-    .filter(Boolean)
-    .map((item) => ({
-      ...item,
-      type: "Movie",
-      genre: "Romance",
-      badge: "ROMANTIC",
-    }));
+  const filteredRomanticMovies = allRomanticMovies.filter(
+    (item) => {
+      const matchesSearch = item.title
+        .toLowerCase()
+        .includes(search.toLowerCase().trim());
 
-  const filteredRomanticMovies = allRomanticMovies.filter((item) => {
-    const matchesSearch = item.title
-      .toLowerCase()
-      .includes(search.toLowerCase().trim());
+      const matchesRomanticCategory =
+        !selectedRomanticCategory ||
+        item.category === selectedRomanticCategory;
 
-    const matchesRomanticCategory =
-      !selectedRomanticCategory ||
-      item.category === selectedRomanticCategory;
-
-    return matchesSearch && matchesRomanticCategory;
-  });
+      return (
+        matchesSearch &&
+        matchesRomanticCategory
+      );
+    }
+  );
 
   // HOME SEARCH CATEGORY FILTER
   const homeSearchResults = (() => {
@@ -1049,7 +1389,8 @@ export default function Home({ onSelectItem, onAuthSuccess, onLogout }) {
     }
 
     return allMovies.filter((item) => {
-      const matchesCategory = item.category === selectedMovieCategory;
+      const matchesCategory =
+        item.category === selectedMovieCategory;
 
       const matchesSearch = item.title
         .toLowerCase()
@@ -1181,7 +1522,8 @@ export default function Home({ onSelectItem, onAuthSuccess, onLogout }) {
 
   // ROMANTIC CATEGORY BUTTONS
   const romanticFilterButton = (label, value) => {
-    const isActive = selectedRomanticCategory === value;
+    const isActive =
+      selectedRomanticCategory === value;
 
     return (
       <button
@@ -1249,17 +1591,29 @@ export default function Home({ onSelectItem, onAuthSuccess, onLogout }) {
           AUREVIX<span style={{ color: "#fff" }}>.</span>
         </div>
 
-        <nav style={{ display: "flex", gap: 20, flexWrap: "wrap" }}>
+        <nav
+          style={{
+            display: "flex",
+            gap: 20,
+            flexWrap: "wrap",
+          }}
+        >
           {navItems.map((item) => (
             <span
               key={item}
               onClick={() => {
-                if (item === "About" || item === "Contact") {
+                if (
+                  item === "About" ||
+                  item === "Contact"
+                ) {
                   setPage("Home");
+
                   setTimeout(() => {
                     document
                       .getElementById(item.toLowerCase())
-                      ?.scrollIntoView({ behavior: "smooth" });
+                      ?.scrollIntoView({
+                        behavior: "smooth",
+                      });
                   }, 100);
                 } else {
                   goTo(item);
@@ -1267,9 +1621,11 @@ export default function Home({ onSelectItem, onAuthSuccess, onLogout }) {
               }}
               style={{
                 cursor: "pointer",
-                color: page === item ? GOLD : "#DDE3F1",
+                color:
+                  page === item ? GOLD : "#DDE3F1",
                 fontSize: 14,
-                fontWeight: page === item ? 800 : 500,
+                fontWeight:
+                  page === item ? 800 : 500,
               }}
             >
               {item}
@@ -1277,30 +1633,58 @@ export default function Home({ onSelectItem, onAuthSuccess, onLogout }) {
           ))}
         </nav>
 
-        <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+        <div
+          style={{
+            display: "flex",
+            gap: 10,
+            alignItems: "center",
+            flexWrap: "wrap",
+          }}
+        >
           {loggedInUser ? (
             <>
-              <span style={{ color: GOLD, fontWeight: 800, fontSize: 14 }}>
-                Hi, {loggedInUser.FullName || loggedInUser.Email}
+              <span
+                style={{
+                  color: GOLD,
+                  fontWeight: 800,
+                  fontSize: 14,
+                }}
+              >
+                Hi,{" "}
+                {loggedInUser.FullName ||
+                  loggedInUser.Email}
               </span>
+
               <button
                 onClick={() => {
-                  localStorage.removeItem("aurevixAccessToken");
-                  localStorage.removeItem("aurevixRefreshToken");
-                  localStorage.removeItem("aurevixAccess");
-                  localStorage.removeItem("aurevixRefresh");
+                  localStorage.removeItem(
+                    "aurevixAccessToken"
+                  );
+                  localStorage.removeItem(
+                    "aurevixRefreshToken"
+                  );
+                  localStorage.removeItem(
+                    "aurevixAccess"
+                  );
+                  localStorage.removeItem(
+                    "aurevixRefresh"
+                  );
                   localStorage.removeItem("aurevixUser");
+
                   setAccessToken("");
                   setLoggedInUser(null);
+
                   if (typeof onLogout === "function") {
                     onLogout();
                   }
+
                   setPage("Home");
                 }}
                 style={{
                   color: "#F4E8C8",
                   background: "rgba(255,255,255,0.05)",
-                  border: "1px solid rgba(232,200,121,0.55)",
+                  border:
+                    "1px solid rgba(232,200,121,0.55)",
                   padding: "11px 19px",
                   borderRadius: 30,
                   fontWeight: 800,
@@ -1317,7 +1701,8 @@ export default function Home({ onSelectItem, onAuthSuccess, onLogout }) {
                 style={{
                   color: "#F4E8C8",
                   background: "rgba(255,255,255,0.05)",
-                  border: "1px solid rgba(232,200,121,0.55)",
+                  border:
+                    "1px solid rgba(232,200,121,0.55)",
                   padding: "11px 19px",
                   borderRadius: 30,
                   fontWeight: 800,
@@ -1331,13 +1716,15 @@ export default function Home({ onSelectItem, onAuthSuccess, onLogout }) {
                 onClick={() => openAuth("register")}
                 style={{
                   color: BLACK,
-                  background: "linear-gradient(120deg,#F5E4B2,#D9B65D)",
+                  background:
+                    "linear-gradient(120deg,#F5E4B2,#D9B65D)",
                   border: "1px solid #F0D99A",
                   padding: "11px 19px",
                   borderRadius: 30,
                   fontWeight: 900,
                   cursor: "pointer",
-                  boxShadow: "0 7px 22px rgba(217,182,93,0.18)",
+                  boxShadow:
+                    "0 7px 22px rgba(217,182,93,0.18)",
                 }}
               >
                 Join AUREVIX
@@ -1360,7 +1747,8 @@ export default function Home({ onSelectItem, onAuthSuccess, onLogout }) {
             style={{
               padding: "22px 6% 25px",
               background: "#080D18",
-              borderBottom: "1px solid rgba(232,200,121,0.12)",
+              borderBottom:
+                "1px solid rgba(232,200,121,0.12)",
             }}
           >
             <div
@@ -1385,9 +1773,11 @@ export default function Home({ onSelectItem, onAuthSuccess, onLogout }) {
                   boxSizing: "border-box",
                   padding: "0 15px",
                   background: "#1B2741",
-                  border: "1px solid rgba(232,200,121,0.4)",
+                  border:
+                    "1px solid rgba(232,200,121,0.4)",
                   borderRadius: 30,
-                  boxShadow: "0 5px 18px rgba(0,0,0,0.18)",
+                  boxShadow:
+                    "0 5px 18px rgba(0,0,0,0.18)",
                 }}
               >
                 <span
@@ -1416,7 +1806,9 @@ export default function Home({ onSelectItem, onAuthSuccess, onLogout }) {
                 <input
                   type="text"
                   value={search}
-                  onChange={(e) => setSearch(e.target.value)}
+                  onChange={(e) =>
+                    setSearch(e.target.value)
+                  }
                   placeholder={
                     selectedMovieCategory === "Romantic"
                       ? "Search romantic movies..."
@@ -1464,7 +1856,8 @@ export default function Home({ onSelectItem, onAuthSuccess, onLogout }) {
                 }}
               >
                 {homeSearchCategories.map((category) => {
-                  const isActive = selectedMovieCategory === category;
+                  const isActive =
+                    selectedMovieCategory === category;
 
                   return (
                     <button
@@ -1482,7 +1875,9 @@ export default function Home({ onSelectItem, onAuthSuccess, onLogout }) {
                         background: isActive
                           ? `linear-gradient(120deg,#F5E4B2,${GOLD})`
                           : "rgba(255,255,255,0.04)",
-                        color: isActive ? BLACK : "#E5E9F2",
+                        color: isActive
+                          ? BLACK
+                          : "#E5E9F2",
                         fontSize: 12,
                         fontWeight: 800,
                         cursor: "pointer",
@@ -1493,7 +1888,9 @@ export default function Home({ onSelectItem, onAuthSuccess, onLogout }) {
                         whiteSpace: "nowrap",
                       }}
                     >
-                      {category === "Romantic" ? "♥ Romantic" : category}
+                      {category === "Romantic"
+                        ? "♥ Romantic"
+                        : category}
                     </button>
                   );
                 })}
@@ -1501,7 +1898,12 @@ export default function Home({ onSelectItem, onAuthSuccess, onLogout }) {
             </div>
 
             {/* HOME PAGE SEARCH RESULTS */}
-            <div style={{ maxWidth: 1200, margin: "30px auto 0" }}>
+            <div
+              style={{
+                maxWidth: 1200,
+                margin: "30px auto 0",
+              }}
+            >
               <div
                 style={{
                   display: "flex",
@@ -1512,7 +1914,12 @@ export default function Home({ onSelectItem, onAuthSuccess, onLogout }) {
                   marginBottom: 20,
                 }}
               >
-                <span style={{ color: MUTED, fontSize: 12 }}>
+                <span
+                  style={{
+                    color: MUTED,
+                    fontSize: 12,
+                  }}
+                >
                   {homeSearchResults.length} Movies Found
                 </span>
               </div>
@@ -1644,7 +2051,7 @@ export default function Home({ onSelectItem, onAuthSuccess, onLogout }) {
               {viewAllButton("Gujarati", "Gujarati")}
             </div>
 
-            {renderHorizontal(gujaratiMovies)}
+            {renderHorizontal(allGujaratiMovies)}
           </section>
 
           {/* TV SHOWS */}
@@ -1674,7 +2081,8 @@ export default function Home({ onSelectItem, onAuthSuccess, onLogout }) {
           <section
             style={{
               ...sectionStyle,
-              background: "linear-gradient(100deg,#253354,#17213A)",
+              background:
+                "linear-gradient(100deg,#253354,#17213A)",
               textAlign: "center",
             }}
           >
@@ -1704,7 +2112,9 @@ export default function Home({ onSelectItem, onAuthSuccess, onLogout }) {
 
           {/* ABOUT */}
           <section id="about" style={sectionStyle}>
-            <h2 style={headingStyle}>About AUREVIX</h2>
+            <h2 style={headingStyle}>
+              About AUREVIX
+            </h2>
 
             <p
               style={{
@@ -1721,7 +2131,9 @@ export default function Home({ onSelectItem, onAuthSuccess, onLogout }) {
 
           {/* CONTACT */}
           <section id="contact" style={sectionStyle}>
-            <h2 style={headingStyle}>Contact Us</h2>
+            <h2 style={headingStyle}>
+              Contact Us
+            </h2>
 
             <p style={{ color: MUTED }}>
               Have a question or suggestion? Contact the AUREVIX team.
@@ -1760,9 +2172,11 @@ export default function Home({ onSelectItem, onAuthSuccess, onLogout }) {
                 boxSizing: "border-box",
                 padding: "0 15px",
                 background: "#1B2741",
-                border: "1px solid rgba(232,200,121,0.4)",
+                border:
+                  "1px solid rgba(232,200,121,0.4)",
                 borderRadius: 30,
-                boxShadow: "0 5px 18px rgba(0,0,0,0.18)",
+                boxShadow:
+                  "0 5px 18px rgba(0,0,0,0.18)",
               }}
             >
               <span
@@ -1790,7 +2204,9 @@ export default function Home({ onSelectItem, onAuthSuccess, onLogout }) {
               <input
                 type="text"
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) =>
+                  setSearch(e.target.value)
+                }
                 placeholder={
                   selectedMovieCategory === "Romantic"
                     ? "Search romantic movies..."
@@ -1857,7 +2273,9 @@ export default function Home({ onSelectItem, onAuthSuccess, onLogout }) {
                       background: isActive
                         ? `linear-gradient(120deg,#F5E4B2,${GOLD})`
                         : "rgba(255,255,255,0.04)",
-                      color: isActive ? BLACK : "#E5E9F2",
+                      color: isActive
+                        ? BLACK
+                        : "#E5E9F2",
                       fontSize: 12,
                       fontWeight: 800,
                       cursor: "pointer",
@@ -1888,7 +2306,12 @@ export default function Home({ onSelectItem, onAuthSuccess, onLogout }) {
               marginBottom: 20,
             }}
           >
-            <span style={{ color: MUTED, fontSize: 12 }}>
+            <span
+              style={{
+                color: MUTED,
+                fontSize: 12,
+              }}
+            >
               {moviesPageResults.length} Movies Found
             </span>
           </div>
@@ -1930,9 +2353,11 @@ export default function Home({ onSelectItem, onAuthSuccess, onLogout }) {
                 boxSizing: "border-box",
                 padding: "0 14px",
                 background: "#1B2741",
-                border: "1px solid rgba(232,200,121,0.4)",
+                border:
+                  "1px solid rgba(232,200,121,0.4)",
                 borderRadius: 30,
-                boxShadow: "0 5px 18px rgba(0,0,0,0.18)",
+                boxShadow:
+                  "0 5px 18px rgba(0,0,0,0.18)",
               }}
             >
               <span
@@ -1960,7 +2385,9 @@ export default function Home({ onSelectItem, onAuthSuccess, onLogout }) {
               <input
                 type="text"
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) =>
+                  setSearch(e.target.value)
+                }
                 placeholder="Search romantic movies..."
                 aria-label="Search romantic movies"
                 style={{
@@ -1993,8 +2420,15 @@ export default function Home({ onSelectItem, onAuthSuccess, onLogout }) {
               )}
             </div>
 
-            {romanticFilterButton("Bollywood", "Bollywood")}
-            {romanticFilterButton("Hollywood", "Hollywood")}
+            {romanticFilterButton(
+              "Bollywood",
+              "Bollywood"
+            )}
+
+            {romanticFilterButton(
+              "Hollywood",
+              "Hollywood"
+            )}
           </div>
 
           <div
@@ -2007,13 +2441,23 @@ export default function Home({ onSelectItem, onAuthSuccess, onLogout }) {
               marginBottom: 20,
             }}
           >
-            <h2 style={{ ...headingStyle, margin: 0 }}>
+            <h2
+              style={{
+                ...headingStyle,
+                margin: 0,
+              }}
+            >
               {selectedRomanticCategory
                 ? `${selectedRomanticCategory} Romantic Movies`
                 : "All Romantic Movies"}
             </h2>
 
-            <span style={{ color: MUTED, fontSize: 12 }}>
+            <span
+              style={{
+                color: MUTED,
+                fontSize: 12,
+              }}
+            >
               {filteredRomanticMovies.length} Movies Found
             </span>
           </div>
@@ -2066,7 +2510,12 @@ export default function Home({ onSelectItem, onAuthSuccess, onLogout }) {
             )
           )}
 
-          <h2 style={{ ...headingStyle, marginTop: 45 }}>
+          <h2
+            style={{
+              ...headingStyle,
+              marginTop: 45,
+            }}
+          >
             Coming Soon in Hollywood
           </h2>
 
@@ -2161,7 +2610,8 @@ export default function Home({ onSelectItem, onAuthSuccess, onLogout }) {
               position: "relative",
               background:
                 "radial-gradient(circle at top right,rgba(90,103,158,0.35),transparent 42%),linear-gradient(145deg,#202D4A,#111A2E)",
-              border: "1px solid rgba(232,200,121,0.4)",
+              border:
+                "1px solid rgba(232,200,121,0.4)",
               borderRadius: 24,
               padding: 32,
               maxWidth: 450,
@@ -2169,7 +2619,8 @@ export default function Home({ onSelectItem, onAuthSuccess, onLogout }) {
               maxHeight: "90vh",
               overflowY: "auto",
               color: TEXT,
-              boxShadow: "0 28px 90px rgba(0,0,0,0.55)",
+              boxShadow:
+                "0 28px 90px rgba(0,0,0,0.55)",
             }}
           >
             <button
@@ -2204,7 +2655,13 @@ export default function Home({ onSelectItem, onAuthSuccess, onLogout }) {
               WELCOME TO YOUR CINEMATIC UNIVERSE
             </p>
 
-            <h2 style={{ color: TEXT, fontSize: 29, margin: "10px 0" }}>
+            <h2
+              style={{
+                color: TEXT,
+                fontSize: 29,
+                margin: "10px 0",
+              }}
+            >
               {authMode === "login"
                 ? "Welcome Back"
                 : "Create Your Account"}
@@ -2229,23 +2686,28 @@ export default function Home({ onSelectItem, onAuthSuccess, onLogout }) {
 
                 const form = e.currentTarget;
                 const currentMode = authMode;
-                const password = form.elements.password.value;
-                const email = form.elements.email.value.trim();
+                const password =
+                  form.elements.password.value;
+                const email =
+                  form.elements.email.value.trim();
 
                 if (currentMode === "register") {
                   const confirmPassword =
                     form.elements.confirmPassword.value;
 
                   if (password !== confirmPassword) {
-                    setAuthMessage("Passwords do not match. Please try again.");
+                    setAuthMessage(
+                      "Passwords do not match. Please try again."
+                    );
                     return;
                   }
                 }
 
-                     const apiUrl =
-  currentMode === "login"
-    ? "http://127.0.0.1:8000/api/login/"
-   :"http://127.0.0.1:8000/api/register/"
+                const apiUrl =
+                  currentMode === "login"
+                    ? `${API_URL}/login/`
+                    : `${API_URL}/register/`;
+
                 const requestData =
                   currentMode === "login"
                     ? {
@@ -2253,8 +2715,10 @@ export default function Home({ onSelectItem, onAuthSuccess, onLogout }) {
                         Password: password,
                       }
                     : {
-                        FullName: form.elements.fullName.value.trim(),
-                        Phone: form.elements.phone.value.trim(),
+                        FullName:
+                          form.elements.fullName.value.trim(),
+                        Phone:
+                          form.elements.phone.value.trim(),
                         Email: email,
                         Password: password,
                       };
@@ -2274,14 +2738,14 @@ export default function Home({ onSelectItem, onAuthSuccess, onLogout }) {
 
                   if (response.ok) {
                     if (currentMode === "login") {
-                      // Supports the standard SimpleJWT response and
-                      // common nested response formats.
                       const access =
                         data.access ||
                         data.tokens?.access ||
                         data.token?.access ||
                         data.data?.access ||
-                        (typeof data.token === "string" ? data.token : "");
+                        (typeof data.token === "string"
+                          ? data.token
+                          : "");
 
                       const refresh =
                         data.refresh ||
@@ -2309,14 +2773,30 @@ export default function Home({ onSelectItem, onAuthSuccess, onLogout }) {
                           Email: email,
                         };
 
-                      localStorage.setItem("aurevixAccessToken", access);
-                      localStorage.setItem("aurevixAccess", access);
+                      localStorage.setItem(
+                        "aurevixAccessToken",
+                        access
+                      );
+
+                      localStorage.setItem(
+                        "aurevixAccess",
+                        access
+                      );
 
                       if (refresh) {
-                        localStorage.setItem("aurevixRefreshToken", refresh);
-                        localStorage.setItem("aurevixRefresh", refresh);
+                        localStorage.setItem(
+                          "aurevixRefreshToken",
+                          refresh
+                        );
+
+                        localStorage.setItem(
+                          "aurevixRefresh",
+                          refresh
+                        );
                       } else {
-                        localStorage.removeItem("aurevixRefresh");
+                        localStorage.removeItem(
+                          "aurevixRefresh"
+                        );
                       }
 
                       localStorage.setItem(
@@ -2327,8 +2807,9 @@ export default function Home({ onSelectItem, onAuthSuccess, onLogout }) {
                       setAccessToken(access);
                       setLoggedInUser(user);
 
-                      // Notify App.jsx that login succeeded.
-                      if (typeof onAuthSuccess === "function") {
+                      if (
+                        typeof onAuthSuccess === "function"
+                      ) {
                         onAuthSuccess(user);
                       }
 
@@ -2338,8 +2819,6 @@ export default function Home({ onSelectItem, onAuthSuccess, onLogout }) {
                       setShowPassword(false);
                       setShowConfirmPassword(false);
                     } else {
-                      // After successful account creation, close the auth
-                      // window and take the user directly to the Home page.
                       setAuthMessage("");
                       setShowPassword(false);
                       setShowConfirmPassword(false);
@@ -2350,14 +2829,19 @@ export default function Home({ onSelectItem, onAuthSuccess, onLogout }) {
                     const errorMessage =
                       data.message ||
                       (data.errors
-                        ? Object.values(data.errors).flat().join(" ")
-                        : Object.values(data).flat().join(" ")) ||
+                        ? Object.values(data.errors)
+                            .flat()
+                            .join(" ")
+                        : Object.values(data)
+                            .flat()
+                            .join(" ")) ||
                       "Something went wrong.";
 
                     setAuthMessage(errorMessage);
                   }
                 } catch (error) {
                   console.error("API Error:", error);
+
                   setAuthMessage(
                     "Backend connection failed. Please check that Django server is running."
                   );
@@ -2368,6 +2852,7 @@ export default function Home({ onSelectItem, onAuthSuccess, onLogout }) {
                 <>
                   <label style={labelStyle}>
                     Full Name
+
                     <input
                       type="text"
                       name="fullName"
@@ -2380,6 +2865,7 @@ export default function Home({ onSelectItem, onAuthSuccess, onLogout }) {
 
                   <label style={labelStyle}>
                     Phone Number
+
                     <input
                       type="tel"
                       name="phone"
@@ -2396,6 +2882,7 @@ export default function Home({ onSelectItem, onAuthSuccess, onLogout }) {
 
               <label style={labelStyle}>
                 Email Address
+
                 <input
                   type="email"
                   name="email"
@@ -2418,7 +2905,9 @@ export default function Home({ onSelectItem, onAuthSuccess, onLogout }) {
                   }}
                 >
                   <input
-                    type={showPassword ? "text" : "password"}
+                    type={
+                      showPassword ? "text" : "password"
+                    }
                     name="password"
                     placeholder={
                       authMode === "login"
@@ -2441,11 +2930,19 @@ export default function Home({ onSelectItem, onAuthSuccess, onLogout }) {
 
                   <button
                     type="button"
-                    onClick={() => setShowPassword((previous) => !previous)}
-                    aria-label={
-                      showPassword ? "Hide password" : "Show password"
+                    onClick={() =>
+                      setShowPassword((previous) => !previous)
                     }
-                    title={showPassword ? "Hide password" : "Show password"}
+                    aria-label={
+                      showPassword
+                        ? "Hide password"
+                        : "Show password"
+                    }
+                    title={
+                      showPassword
+                        ? "Hide password"
+                        : "Show password"
+                    }
                     style={{
                       position: "absolute",
                       right: 14,
@@ -2461,12 +2958,14 @@ export default function Home({ onSelectItem, onAuthSuccess, onLogout }) {
                       cursor: "pointer",
                     }}
                   >
-                    <PasswordEyeIcon visible={showPassword} />
+                    <PasswordEyeIcon
+                      visible={showPassword}
+                    />
                   </button>
                 </div>
               </label>
 
-              {/* CONFIRM PASSWORD FIELD WITH SEPARATE EYE ICON */}
+              {/* CONFIRM PASSWORD FIELD */}
               {authMode === "register" && (
                 <label style={labelStyle}>
                   Confirm Password
@@ -2479,7 +2978,11 @@ export default function Home({ onSelectItem, onAuthSuccess, onLogout }) {
                     }}
                   >
                     <input
-                      type={showConfirmPassword ? "text" : "password"}
+                      type={
+                        showConfirmPassword
+                          ? "text"
+                          : "password"
+                      }
                       name="confirmPassword"
                       placeholder="Re-enter your password"
                       autoComplete="new-password"
@@ -2495,7 +2998,9 @@ export default function Home({ onSelectItem, onAuthSuccess, onLogout }) {
                     <button
                       type="button"
                       onClick={() =>
-                        setShowConfirmPassword((previous) => !previous)
+                        setShowConfirmPassword(
+                          (previous) => !previous
+                        )
                       }
                       aria-label={
                         showConfirmPassword
@@ -2522,7 +3027,9 @@ export default function Home({ onSelectItem, onAuthSuccess, onLogout }) {
                         cursor: "pointer",
                       }}
                     >
-                      <PasswordEyeIcon visible={showConfirmPassword} />
+                      <PasswordEyeIcon
+                        visible={showConfirmPassword}
+                      />
                     </button>
                   </div>
                 </label>
@@ -2577,7 +3084,8 @@ export default function Home({ onSelectItem, onAuthSuccess, onLogout }) {
                   color: BLACK,
                   fontWeight: 900,
                   cursor: "pointer",
-                  background: "linear-gradient(110deg,#F4E4B6,#D9B65D)",
+                  background:
+                    "linear-gradient(110deg,#F4E4B6,#D9B65D)",
                   fontSize: 14,
                 }}
               >
@@ -2603,7 +3111,9 @@ export default function Home({ onSelectItem, onAuthSuccess, onLogout }) {
                 type="button"
                 onClick={() =>
                   openAuth(
-                    authMode === "login" ? "register" : "login"
+                    authMode === "login"
+                      ? "register"
+                      : "login"
                   )
                 }
                 style={{
@@ -2695,7 +3205,8 @@ export default function Home({ onSelectItem, onAuthSuccess, onLogout }) {
       <footer
         style={{
           background: "#0B1222",
-          borderTop: "1px solid rgba(232,200,121,0.22)",
+          borderTop:
+            "1px solid rgba(232,200,121,0.22)",
           padding: "35px 6%",
           textAlign: "center",
         }}
@@ -2704,23 +3215,24 @@ export default function Home({ onSelectItem, onAuthSuccess, onLogout }) {
           AUREVIX.
         </h2>
 
-        <p style={{ color: "#9AA5BD", fontSize: 13 }}>
+        <p
+          style={{
+            color: "#9AA5BD",
+            fontSize: 13,
+          }}
+        >
           Your Cinematic Universe • Movies • TV Shows • Entertainment
         </p>
 
-        <p style={{ color: "#7886A6", fontSize: 12 }}>
+        <p
+          style={{
+            color: "#7886A6",
+            fontSize: 12,
+          }}
+        >
           © 2026 AUREVIX. All Rights Reserved.
         </p>
       </footer>
     </div>
   );
 }
-
-
-
-
-
-
-
-
- 

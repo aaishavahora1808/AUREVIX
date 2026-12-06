@@ -14,15 +14,14 @@ import Profile from "./components/profile";
 import MovieManagement from "./components/movie-management";
 
 // API URL - LOCAL DJANGO BACKEND
-// SEAT BOOKING, LOGIN AND PAYMENT URL - UNCHANGED
-const API_URL = "http://127.0.0.1:8000/api";
+const API_URL = "http://localhost:8000/api";
 const REFRESH_API_URL = `${API_URL}/token/refresh/`;
 
 // PUBLIC API URL - FOR MOBILE QR TICKET
-const PUBLIC_API_URL = "http://192.168.0.26:8000/api";
+const PUBLIC_API_URL = "http://192.168.0.112:8000/api";
 
 // FRONTEND URL - FOR MOBILE QR SCAN
-const FRONTEND_URL = "http://192.168.0.26:5173";
+const FRONTEND_URL = "http://192.168.0.112:5173";
 
 // PUBLIC TICKET TOKEN FROM URL
 const getPublicTicketToken = () => {

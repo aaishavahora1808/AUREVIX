@@ -15,12 +15,7 @@ SECRET_KEY = 'jyFDEOFHAjfGTW7THmBNplSpCKrzP_cBaoLA9y7eszCQMjJF9ZHRbOf8Ia7hpQqRHj
 
 DEBUG = True
 
-ALLOWED_HOSTS = [
-    'localhost',
-    '127.0.0.1',
-    '192.168.0.226',
-]
-
+ALLOWED_HOSTS = ["*"]
 # APPLICATION DEFINITION
 
 INSTALLED_APPS = [
@@ -82,7 +77,7 @@ WSGI_APPLICATION = 'config.wsgi.application'
 DATABASES = {
     'default': {
         'ENGINE': 'mssql',
-        'NAME': 'AUREVIX',
+        'NAME': 'AURAVIX',
         'HOST': 'localhost',
         'PORT': '',
         'OPTIONS': {
@@ -145,10 +140,10 @@ MAILERS = {
 CORS_ALLOWED_ORIGINS = [
     'http://localhost:5173',
     'http://127.0.0.1:5173',
-    'http://192.168.0.226:5173',
-    'http://localhost:3000',
-    'http://127.0.0.1:3000',
+    'http://192.168.0.112:5173',
 ]
+
+CORS_ALLOW_CREDENTIALS = True
 # REST FRAMEWORK
 
 REST_FRAMEWORK = {

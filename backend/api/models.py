@@ -73,7 +73,14 @@ class TheatreSelection(models.Model):
 # MOVIE MODEL
 class Movie(models.Model):
     MovieID = models.AutoField(primary_key=True)
-    MovieName = models.CharField(max_length=255)
+    MovieName = models.CharField(max_length=150)
+    Genre = models.CharField(max_length=100, null=True, blank=True)
+    Language = models.CharField(max_length=50, null=True, blank=True)
+    Duration = models.IntegerField(null=True, blank=True)
+    ReleaseDate = models.DateField(null=True, blank=True)
+    Description = models.TextField(null=True, blank=True)
+    Poster = models.CharField(max_length=255, null=True, blank=True)
+    Category = models.CharField(max_length=50, null=True, blank=True)
 
     class Meta:
         db_table = 'Movies'

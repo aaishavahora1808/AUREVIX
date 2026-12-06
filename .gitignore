@@ -1,4 +1,8 @@
 
+# =====================================
+# AUREVIX - Git Ignore
+# =====================================
+
 # Logs
 logs/
 *.log
@@ -25,16 +29,20 @@ dist-ssr/
 *.sln
 *.sw?
 
-# Python
+# Python cache files
 __pycache__/
+**/__pycache__/
 *.py[cod]
 *.pyo
 *.pyd
 
-# Django virtual environment
+# Python virtual environments
 venv/
+**/venv/
 env/
+**/env/
 .venv/
+**/.venv/
 
 # Django database
 db.sqlite3
@@ -47,9 +55,24 @@ db.sqlite3
 
 # Python cache and testing
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
 .coverage
 htmlcov/
 
 # Build and temporary files
 *.tmp
 *.bak
+*.swp
+*.swo
+
+# Python distribution
+build/
+develop-eggs/
+.eggs/
+wheels/
+*.egg-info/
+
+# Coverage reports
+.coverage.*
+coverage.xml
