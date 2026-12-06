@@ -137,9 +137,16 @@ EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
 
 # CORS
 CORS_ALLOWED_ORIGINS = [
-    'https://aurevix-fm9a.vercel.app',
     'http://localhost:5173',
     'http://127.0.0.1:5173',
+    'http://10.45.54.52:5173',
+
+    'http://localhost:5174',
+    'http://127.0.0.1:5174',
+    'http://10.45.54.52:5174',
+
+    'http://localhost:3000',
+    'http://127.0.0.1:3000',
 ]
 frontend_origins = os.environ.get("CORS_ALLOWED_ORIGINS", "")
 CORS_ALLOWED_ORIGINS += [
