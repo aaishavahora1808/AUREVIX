@@ -3,19 +3,26 @@
 Django settings for config project.
 """
 
+import os
 from pathlib import Path
 from datetime import timedelta
+from urllib.parse import urlparse, parse_qs, unquote
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 
 # SECURITY
 
-SECRET_KEY = 'jyFDEOFHAjfGTW7THmBNplSpCKrzP_cBaoLA9y7eszCQMjJF9ZHRbOf8Ia7hpQqRHjQ'
+SECRET_KEY = os.environ.get(
+    "DJANGO_SECRET_KEY",
+    "local-development-only-key-change-before-production"
+)
 
-DEBUG = True
+DEBUG = os.environ.get("DEBUG", "True").lower() == "true"
 
 ALLOWED_HOSTS = ["*"]
+
+
 # APPLICATION DEFINITION
 
 INSTALLED_APPS = [
@@ -72,21 +79,50 @@ TEMPLATES = [
 WSGI_APPLICATION = 'config.wsgi.application'
 
 
-# DATABASE - MICROSOFT SQL SERVER
+# DATABASE CONFIGURATION
+# Render: Neon PostgreSQL
+# Local computer: Existing Microsoft SQL Server
 
-DATABASES = {
-    'default': {
-        'ENGINE': 'mssql',
-        'NAME': 'AURAVIX',
-        'HOST': 'localhost',
-        'PORT': '',
-        'OPTIONS': {
-            'driver': 'ODBC Driver 18 for SQL Server',
-            'trusted_connection': 'yes',
-            'extra_params': 'TrustServerCertificate=yes;',
-        },
+DATABASE_URL = os.environ.get("DATABASE_URL")
+
+if DATABASE_URL:
+    parsed_url = urlparse(DATABASE_URL)
+    query_params = parse_qs(parsed_url.query)
+
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.postgresql',
+            'NAME': unquote(parsed_url.path.lstrip('/')),
+            'USER': unquote(parsed_url.username or ''),
+            'PASSWORD': unquote(parsed_url.password or ''),
+            'HOST': parsed_url.hostname,
+            'PORT': parsed_url.port or 5432,
+            'CONN_MAX_AGE': 60,
+            'OPTIONS': {
+                'sslmode': query_params.get(
+                    'sslmode', ['require']
+                )[0],
+                'channel_binding': query_params.get(
+                    'channel_binding', ['require']
+                )[0],
+            },
+        }
     }
-}
+
+else:
+    DATABASES = {
+        'default': {
+            'ENGINE': 'mssql',
+            'NAME': 'AURAVIX',
+            'HOST': 'localhost',
+            'PORT': '',
+            'OPTIONS': {
+                'driver': 'ODBC Driver 18 for SQL Server',
+                'trusted_connection': 'yes',
+                'extra_params': 'TrustServerCertificate=yes;',
+            },
+        }
+    }
 
 
 # PASSWORD VALIDATION
@@ -97,9 +133,6 @@ AUTH_PASSWORD_VALIDATORS = [
     },
     {
         'NAME': 'django.contrib.auth.password_validation.MinimumLengthValidator',
-    },
-    {
-        'NAME': 'django.contrib.auth.password_validation.CommonPasswordValidator',
     },
     {
         'NAME': 'django.contrib.auth.password_validation.CommonPasswordValidator',
@@ -128,11 +161,7 @@ STATIC_URL = 'static/'
 
 # EMAIL
 
-MAILERS = {
-    'default': {
-        'BACKEND': 'django.core.mail.backends.console.EmailBackend',
-    }
-}
+EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
 
 
 # CORS CONFIGURATION
@@ -141,9 +170,12 @@ CORS_ALLOWED_ORIGINS = [
     'http://localhost:5173',
     'http://127.0.0.1:5173',
     'http://192.168.0.112:5173',
+    'https://aurevix-fm9a.vercel.app',
 ]
 
 CORS_ALLOW_CREDENTIALS = True
+
+
 # REST FRAMEWORK
 
 REST_FRAMEWORK = {
