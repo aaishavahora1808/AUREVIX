@@ -22,8 +22,8 @@ const REFRESH_API_URL = `${API_URL}/token/refresh/`;
 // PUBLIC API URL - FOR MOBILE QR TICKET
 const PUBLIC_API_URL = API_URL;
 
-// FRONTEND URL - FOR MOBILE QR SCAN
-const FRONTEND_URL = "http://10.45.54.52:5173";
+// FRONTEND URL - AUTOMATIC NETWORK / LOCAL URL
+const FRONTEND_URL = window.location.origin;
 
 // PUBLIC TICKET TOKEN FROM URL
 const getPublicTicketToken = () => {
@@ -616,7 +616,7 @@ function App() {
           );
         }
 
-        // QR CODE URL - MOBILE NETWORK ADDRESS
+        // QR CODE URL - AUTOMATIC FRONTEND NETWORK ADDRESS
         generatedTicketUrl =
           `${FRONTEND_URL}/ticket/${encodeURIComponent(
             ticketLinkResult.ticketToken

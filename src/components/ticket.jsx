@@ -37,12 +37,17 @@ function Ticket({
   const seatData = booking?.seats || booking?.Seats;
 
   const seats = Array.isArray(seatData)
-    ? seatData.join(", ")
+    ? seatData.map((seat) =>
+        typeof seat === "object"
+          ? seat.SeatNumber || seat.seatNumber || seat.name || ""
+          : seat
+      ).filter(Boolean).join(", ")
     : seatData || "—";
 
   const totalAmount =
     booking?.totalAmount ??
     booking?.TotalAmount ??
+    booking?.Amount ??
     0;
 
   const actualBookingId =
@@ -56,6 +61,21 @@ function Ticket({
     booking?.BookingStatus ||
     booking?.bookingStatus ||
     "Confirmed";
+
+  const paymentStatus =
+    booking?.PaymentStatus ||
+    booking?.paymentStatus ||
+    "Not Available";
+
+  const isBookingConfirmed =
+    String(bookingStatus).trim().toLowerCase() === "confirmed";
+
+  const isPaymentVerified = [
+    "paid",
+    "success",
+    "successful",
+    "completed",
+  ].includes(String(paymentStatus).trim().toLowerCase());
 
   const dateValue =
     booking?.date ||
@@ -93,9 +113,9 @@ function Ticket({
     ["Show Time", showTime],
     ["Seats", seats],
     ["Payment Method", paymentMethod],
+    ["Payment Status", paymentStatus],
   ];
 
-  // QR LINK APP.JSX SE MILEGA
   const finalQRValue = qrValue || "";
 
   return (
@@ -237,6 +257,8 @@ function Ticket({
 
           <div style={{ padding: "25px 24px" }}>
 
+            {/* BOOKING ID AND STATUS */}
+
             <div
               style={{
                 display: "flex",
@@ -274,9 +296,47 @@ function Ticket({
                 </p>
 
                 <strong style={{ color: GOLD, fontSize: "15px" }}>
-                  {bookingStatus.toString().toUpperCase()}
+                  {String(bookingStatus).toUpperCase()}
                 </strong>
               </div>
+            </div>
+
+            {/* TICKET VERIFICATION */}
+
+            <div
+              style={{
+                background: "#E8C87915",
+                border: `1px solid ${GOLD}70`,
+                borderRadius: "12px",
+                padding: "16px",
+                marginBottom: "22px",
+                textAlign: "center",
+              }}
+            >
+              <div
+                style={{
+                  color: GOLD,
+                  fontSize: "19px",
+                  fontWeight: "bold",
+                }}
+              >
+                {isBookingConfirmed && isPaymentVerified
+                  ? "✓ TICKET VERIFIED"
+                  : "⚠ VERIFICATION PENDING"}
+              </div>
+
+              <p
+                style={{
+                  color: MUTED,
+                  fontSize: "13px",
+                  lineHeight: "1.6",
+                  margin: "8px 0 0",
+                }}
+              >
+                Booking: {isBookingConfirmed ? "Confirmed" : "Not Confirmed"}
+                {" | "}
+                Payment: {isPaymentVerified ? "Verified" : "Not Verified"}
+              </p>
             </div>
 
             {/* DETAILS */}

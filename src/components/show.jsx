@@ -7,8 +7,8 @@ const CARD = "#18233A";
 const TEXT = "#F7F3E9";
 const MUTED = "#B9C2D7";
 
-const API_URL = "http://10.45.54.52:8000/api/shows/";
-const REFRESH_API_URL = "http://127.0.0.1:8000/api/token/refresh/";
+const API_URL = `http://${window.location.hostname}:8000/api`;
+const REFRESH_API_URL = `${API_URL}/token/refresh/`;
 
 const authorizedFetch = async (url, options = {}) => {
   let accessToken =
@@ -195,13 +195,13 @@ export default function Show({
           params.set("movie_id", String(movieId));
         }
 
-        const response = await authorizedFetch(
-          `${API_URL}?${params.toString()}`,
-          {
-            method: "GET",
-            signal: controller.signal,
-          }
-        );
+       const response = await fetch(
+  `${API_URL}/shows/?${params.toString()}`,
+  {
+    method: "GET",
+    signal: controller.signal,
+  }
+);
 
         let result = {};
 

@@ -14,13 +14,10 @@ SECRET_KEY = os.environ.get(
 DEBUG = os.environ.get("DJANGO_DEBUG", "True").lower() == "true"
 
 ALLOWED_HOSTS = [
-    'localhost',
-    '127.0.0.1',
-    '0.0.0.0',
-    '10.45.54.52',
-    '192.168.0.226',
-    '192.168.0.112',
-    '192.168.0.24',
+    "localhost",
+    "127.0.0.1",
+    "0.0.0.0",
+    "10.138.65.52",
 ]
 
 extra_hosts = os.environ.get("DJANGO_ALLOWED_HOSTS", "")
@@ -137,16 +134,12 @@ EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
 
 # CORS
 CORS_ALLOWED_ORIGINS = [
-    'http://localhost:5173',
-    'http://127.0.0.1:5173',
-    'http://10.45.54.52:5173',
-
-    'http://localhost:5174',
-    'http://127.0.0.1:5174',
-    'http://10.45.54.52:5174',
-
-    'http://localhost:3000',
-    'http://127.0.0.1:3000',
+    "http://localhost:5173",
+    "http://localhost:5174",
+    "http://127.0.0.1:5173",
+    "http://127.0.0.1:5174",
+    "http://10.138.65.52:5173",
+    "http://10.138.65.52:5174",
 ]
 frontend_origins = os.environ.get("CORS_ALLOWED_ORIGINS", "")
 CORS_ALLOWED_ORIGINS += [
